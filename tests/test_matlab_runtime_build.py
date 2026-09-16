@@ -50,6 +50,53 @@ HAVE_CMAKE = shutil.which("cmake") is not None
 class TestMatlabRuntimeBuild(unittest.TestCase):
     """Compile and run the generated wrappers in MATLAB, for both MEX APIs."""
 
+    def test_typed_eigen_helpers_reject_unsupported_scalar(self) -> None:
+        """Both MEX headers reject a scalar excluded by wrapper generation."""
+        compiler = shutil.which("g++")
+        if compiler is None:
+            self.skipTest("requires g++ for compile-only header probes")
+
+        assert _harness.MATLAB_BINDIR is not None
+        matlab_include = osp.join(
+            osp.dirname(_harness.MATLAB_BINDIR), "extern", "include")
+        include_flags = [
+            "-I" + include_dir for include_dir in (
+                matlab_include, REPO_ROOT, GTSAM_INCLUDE, EIGEN_INCLUDE)
+        ]
+
+        for api, header, class_function in (
+            ("c", "matlab.h", "eigenClassId"),
+            ("cpp", "matlab_cpp.h", "eigenArrayType"),
+        ):
+            for scalar, accepted in (
+                ("std::uint8_t", True), ("char", False),
+                ("long double", False),
+            ):
+                with self.subTest(api=api, scalar=scalar):
+                    # The C++ adapter instantiates its entry point after this class is complete.
+                    mex_function = (
+                        "class MexFunction : public matlab::mex::Function {\n"
+                        " public:\n"
+                        "  void operator()(matlab::mex::ArgumentList,\n"
+                        "                  matlab::mex::ArgumentList) override {}\n"
+                        "};\n"
+                    ) if api == "cpp" else ""
+                    source = (
+                        f'#include "{header}"\n'
+                        f'{mex_function}'
+                        f'auto probe() {{ return {class_function}<{scalar}>(); }}\n'
+                    )
+                    result = subprocess.run(
+                        [compiler, "-std=c++17", "-fsyntax-only", "-x", "c++",
+                         "-", *include_flags],
+                        input=source, capture_output=True, text=True,
+                        check=False)
+                    if accepted:
+                        self.assertEqual(result.returncode, 0, result.stderr)
+                    else:
+                        self.assertNotEqual(result.returncode, 0, source)
+                        self.assertIn("unsupported typed Eigen scalar", result.stderr)
+
     def test_build_and_run(self):
         for api in ("c", "cpp"):
             with self.subTest(api=api):

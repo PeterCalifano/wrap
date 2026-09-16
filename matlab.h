@@ -38,6 +38,7 @@ extern "C"
 #include <mex.h>
 }
 
+#include <cstddef>
 #include <cstdint>
 #include <iostream>
 #include <limits>
@@ -278,6 +279,31 @@ mxArray *wrapIntegralScalar(const T &value)
     return result;
 }
 
+/**
+ * @brief Return the MATLAB storage class for a supported Eigen scalar.
+ * @tparam Scalar Scalar type supported by the MATLAB wrapper generator.
+ * @return Matching real MATLAB numeric class identifier.
+ */
+template <typename Scalar>
+constexpr mxClassID eigenClassId()
+{
+    // Match the scalar spellings accepted by the MATLAB wrapper generator.
+    static_assert(
+        std::is_same_v<Scalar, double> || std::is_same_v<Scalar, float> ||
+        std::is_same_v<Scalar, int> || std::is_same_v<Scalar, std::size_t> ||
+        std::is_same_v<Scalar, std::int8_t> || std::is_same_v<Scalar, std::uint8_t> ||
+        std::is_same_v<Scalar, std::int16_t> || std::is_same_v<Scalar, std::uint16_t> ||
+        std::is_same_v<Scalar, std::int32_t> || std::is_same_v<Scalar, std::uint32_t> ||
+        std::is_same_v<Scalar, std::int64_t> || std::is_same_v<Scalar, std::uint64_t>,
+        "unsupported typed Eigen scalar");
+    if constexpr (std::is_same_v<Scalar, double>)
+        return mxDOUBLE_CLASS;
+    else if constexpr (std::is_same_v<Scalar, float>)
+        return mxSINGLE_CLASS;
+    else
+        return integralClassId<Scalar>();
+}
+
 //*****************************************************************************
 // Check arguments
 //*****************************************************************************
@@ -417,6 +443,37 @@ template <>
 mxArray *wrap<gtsam::Matrix>(const gtsam::Matrix &A)
 {
     return wrap_Matrix(A);
+}
+
+/**
+ * @brief Copy a typed Eigen matrix into an exact-class MATLAB array.
+ * @tparam Derived Concrete column-major Eigen matrix type.
+ * @param values Matrix whose scalar type and dimensions are preserved.
+ * @return Newly allocated full, real MATLAB numeric matrix.
+ */
+template <typename Derived>
+mxArray *wrap_eigen(const Eigen::MatrixBase<Derived> &values)
+{
+    using Scalar = typename Derived::Scalar;
+    static_assert(!Derived::IsRowMajor,
+                  "Typed Eigen MATLAB transport requires column-major storage");
+
+    const Eigen::Index rows = values.rows();
+    const Eigen::Index cols = values.cols();
+    const auto maxDimension = static_cast<unsigned long long>(
+        (std::numeric_limits<mwSize>::max)());
+    if (rows < 0 || cols < 0 ||
+        static_cast<unsigned long long>(rows) > maxDimension ||
+        static_cast<unsigned long long>(cols) > maxDimension)
+        error("wrap_eigen: matrix dimensions exceed MATLAB limits");
+
+    mxArray *result = mxCreateNumericMatrix(
+        static_cast<mwSize>(rows), static_cast<mwSize>(cols),
+        eigenClassId<Scalar>(), mxREAL);
+    Scalar *data = static_cast<Scalar *>(mxGetData(result));
+    for (Eigen::Index i = 0; i < values.size(); ++i)
+        data[i] = values.derived().data()[i];
+    return result;
 }
 
 /// @brief Wrap the C++ enum to Matlab mxArray
@@ -670,6 +727,47 @@ gtsam::Matrix unwrap<gtsam::Matrix>(const mxArray *array)
     gtsam::print(A);
 #endif
     return A;
+}
+
+/**
+ * @brief Copy an exact-class MATLAB numeric matrix into a typed Eigen matrix.
+ * @tparam EigenT Concrete ``Eigen::Matrix<Scalar, Rows, Cols>`` type.
+ * @param array Full, real MATLAB matrix with the matching scalar class.
+ * @return Eigen matrix with validated compile-time and runtime dimensions.
+ */
+template <typename EigenT>
+EigenT unwrap_eigen(const mxArray *array)
+{
+    using Scalar = typename EigenT::Scalar;
+    if (!array || mxGetNumberOfDimensions(array) != 2 ||
+        mxIsComplex(array) || mxIsSparse(array) ||
+        mxGetClassID(array) != eigenClassId<Scalar>())
+        error("unwrap_eigen: expected a two-dimensional full real matrix with the exact scalar class");
+
+    const mwSize matlabRows = mxGetM(array);
+    const mwSize matlabCols = mxGetN(array);
+    const auto maxIndex = static_cast<unsigned long long>(
+        (std::numeric_limits<Eigen::Index>::max)());
+    if (static_cast<unsigned long long>(matlabRows) > maxIndex ||
+        static_cast<unsigned long long>(matlabCols) > maxIndex)
+        error("unwrap_eigen: matrix dimensions exceed Eigen::Index");
+
+    const Eigen::Index rows = static_cast<Eigen::Index>(matlabRows);
+    const Eigen::Index cols = static_cast<Eigen::Index>(matlabCols);
+    if constexpr (EigenT::RowsAtCompileTime != Eigen::Dynamic)
+        if (rows != EigenT::RowsAtCompileTime)
+            error("unwrap_eigen: MATLAB row count does not match the Eigen type");
+    if constexpr (EigenT::ColsAtCompileTime != Eigen::Dynamic)
+        if (cols != EigenT::ColsAtCompileTime)
+            error("unwrap_eigen: MATLAB column count does not match the Eigen type");
+
+    static_assert(!EigenT::IsRowMajor,
+                  "Typed Eigen MATLAB transport requires column-major storage");
+    EigenT result(rows, cols);
+    const Scalar *data = static_cast<const Scalar *>(mxGetData(array));
+    for (Eigen::Index i = 0; i < result.size(); ++i)
+        result.data()[i] = data[i];
+    return result;
 }
 
 // unwrap a MATLAB double matrix as a const Eigen matrix view without copying

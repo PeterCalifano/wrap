@@ -320,7 +320,11 @@ class MatlabWrapper(CheckMixin, FormatMixin):
             if name in self.not_check_type:
                 continue
 
-            check_type = self.data_type_param.get(name)
+            self.validate_eigen_matrix(arg.ctype)
+
+            check_type = self.eigen_matlab_class(arg.ctype)
+            if check_type is None:
+                check_type = self.data_type_param.get(name)
 
             if self.data_type.get(check_type):
                 check_type = self.data_type[check_type]
@@ -333,7 +337,10 @@ class MatlabWrapper(CheckMixin, FormatMixin):
 
             var_arg_wrap += " && isa(varargin{{{num}}},'{data_type}')".format(
                 num=i, data_type=check_type)
-            if name == 'Vector':
+            if self.is_typed_eigen_matrix(arg.ctype):
+                var_arg_wrap += self._typed_eigen_dimension_checks(
+                    arg.ctype, i)
+            elif name == 'Vector':
                 var_arg_wrap += ' && size(varargin{{{num}}},2)==1'.format(
                     num=i)
             if name == 'Point2':
@@ -348,6 +355,20 @@ class MatlabWrapper(CheckMixin, FormatMixin):
                     num=i)
 
         return var_arg_wrap
+
+    def _typed_eigen_dimension_checks(self, ctype: parser.Type,
+                                      arg_id: int) -> str:
+        """Emit MATLAB size guards for fixed Eigen dimensions."""
+        dimensions = self.eigen_dimensions(ctype)
+        if dimensions is None:
+            return ''
+
+        checks = ' && ismatrix(varargin{{{arg}}})'.format(arg=arg_id)
+        for dimension_id, extent in enumerate(dimensions, 1):
+            if extent != 'Eigen::Dynamic':
+                checks += ' && size(varargin{{{arg}}},{dim})=={extent}'.format(
+                    arg=arg_id, dim=dimension_id, extent=extent)
+        return checks
 
     def _wrap_list_variable_arguments(self, args):
         """ Wrap an interface_parser.ArgumentList into a list of argument
@@ -390,7 +411,11 @@ class MatlabWrapper(CheckMixin, FormatMixin):
                 arg_id += 1
                 continue
 
-            check_type = self.data_type_param.get(name)
+            self.validate_eigen_matrix(arg.ctype)
+
+            check_type = self.eigen_matlab_class(arg.ctype)
+            if check_type is None:
+                check_type = self.data_type_param.get(name)
 
             if self.data_type.get(check_type):
                 check_type = self.data_type[check_type]
@@ -402,7 +427,10 @@ class MatlabWrapper(CheckMixin, FormatMixin):
             check_statement += " && isa(varargin{{{id}}},'{ctype}')".format(
                 id=arg_id, ctype=check_type)
 
-            if name == 'Vector':
+            if self.is_typed_eigen_matrix(arg.ctype):
+                check_statement += self._typed_eigen_dimension_checks(
+                    arg.ctype, arg_id)
+            elif name == 'Vector':
                 check_statement += ' && size(varargin{{{num}}},2)==1'.format(
                     num=arg_id)
             if name == 'Point2':
@@ -425,6 +453,7 @@ class MatlabWrapper(CheckMixin, FormatMixin):
         return check_statement
 
     def _unwrap_argument(self, arg, arg_id=0, instantiated_class=None):
+        self.validate_eigen_matrix(arg.ctype)
         ctype_camel = self._format_type_name(arg.ctype.typename, separator='')
         ctype_sep = self._format_type_name(arg.ctype.typename)
 
@@ -437,6 +466,11 @@ class MatlabWrapper(CheckMixin, FormatMixin):
         elif self.is_matrix_view(arg.ctype):
             arg_type = self._format_type_name(arg.ctype.typename)
             unwrap = 'unwrapMatrixView< {ctype} >(in[{id}]);'.format(
+                ctype=arg_type, id=arg_id)
+
+        elif self.is_typed_eigen_matrix(arg.ctype):
+            arg_type = self._format_type_name(arg.ctype.typename)
+            unwrap = 'unwrap_eigen< {ctype} >(in[{id}]);'.format(
                 ctype=arg_type, id=arg_id)
 
         elif arg.ctype.typename.name == 'string' and arg.ctype.is_ref:
@@ -1342,11 +1376,15 @@ class MatlabWrapper(CheckMixin, FormatMixin):
         """
         Wrap the return type of the collector function when a std::pair is returned.
         """
+        self.validate_eigen_matrix(return_type)
         return_type_text = '  out[' + str(func_id) + '] = '
         pair_value = 'first' if func_id == 0 else 'second'
         new_line = '\n' if func_id == 0 else ''
 
-        if self.is_shared_ptr(return_type) or self.is_ptr(return_type) or \
+        if self.is_typed_eigen_matrix(return_type):
+            return_type_text += 'wrap_eigen(pairResult.{0});{1}'.format(
+                pair_value, new_line)
+        elif self.is_shared_ptr(return_type) or self.is_ptr(return_type) or \
                 self.can_be_pointer(return_type):
             shared_obj = 'pairResult.' + pair_value
 
@@ -1382,6 +1420,7 @@ class MatlabWrapper(CheckMixin, FormatMixin):
                           ctype: parser.Type,
                           instantiated_class: InstantiatedClass = None):
         """Helper method to get the final statement before the return in the collector function."""
+        self.validate_eigen_matrix(ctype)
         expanded = ''
 
         if instantiated_class and \
@@ -1402,6 +1441,8 @@ class MatlabWrapper(CheckMixin, FormatMixin):
                 f'out[0] = wrap_enum({self._ctx_arg()}{obj},\"{enum_type}\");',
                 prefix='  ')
 
+        elif self.is_typed_eigen_matrix(ctype):
+            expanded = '  out[0] = wrap_eigen({0});'.format(obj)
         elif self.is_shared_ptr(ctype) or self.is_ptr(ctype) or \
                 self.can_be_pointer(ctype):
             sep_method_name = partial(self._format_type_name,

@@ -60,6 +60,71 @@ function run_test(toolboxDir, api)
   failures = failures + ~check(c.elem([1 2; 3 4], 0, 1) == 2, ...
                                'matrix (0,1) maps to MATLAB (1,2)');
 
+  % --- typed Eigen matrices preserve exact MATLAB classes and ordering ---
+  bytes = uint8([1 2 3; 4 5 6]);
+  bytesOut = c.echoBytes(bytes);
+  failures = failures + ~check(isa(bytesOut, 'uint8'), ...
+                               'typed Eigen byte class');
+  failures = failures + ~check(isequal(bytesOut, bytes), ...
+                               'typed Eigen byte values + ordering');
+
+  singles = single([1.25 2.5; 3.75 5.0]);
+  singlesOut = c.echoSingles(singles);
+  failures = failures + ~check(isa(singlesOut, 'single'), ...
+                               'typed Eigen single class');
+  failures = failures + ~check(isequal(singlesOut, singles), ...
+                               'typed Eigen single values + ordering');
+
+  offsets = [uint64(0); bitshift(uint64(1), 53) + uint64(1); intmax('uint64')];
+  offsetsOut = c.echoOffsets(offsets);
+  failures = failures + ~check(isa(offsetsOut, 'uint64'), ...
+                               'typed Eigen offset class');
+  failures = failures + ~check(isequal(offsetsOut, offsets), ...
+                               'typed Eigen fixed-column values');
+
+  fixedValues = int16([1 2 3; 4 5 6]);
+  fixedOut = c.echoFixed(fixedValues);
+  failures = failures + ~check(isa(fixedOut, 'int16'), ...
+                               'typed Eigen fixed matrix class');
+  failures = failures + ~check(isequal(fixedOut, fixedValues), ...
+                               'typed Eigen fixed matrix shape and ordering');
+
+  typedRankRejected = false;
+  try
+    c.echoBytes(reshape(uint8(1:12), [2 3 2]));
+  catch
+    typedRankRejected = true;
+  end
+  failures = failures + ~check(typedRankRejected, ...
+                               'typed Eigen input rejects rank greater than two');
+
+  typedClassRejected = false;
+  try
+    c.echoSingles(double(singles));
+  catch
+    typedClassRejected = true;
+  end
+  failures = failures + ~check(typedClassRejected, ...
+                               'typed Eigen input rejects the wrong scalar class');
+
+  typedShapeRejected = false;
+  try
+    c.echoOffsets(uint64([0 2 5]));
+  catch
+    typedShapeRejected = true;
+  end
+  failures = failures + ~check(typedShapeRejected, ...
+                               'typed Eigen input rejects a wrong fixed dimension');
+
+  fixedShapeRejected = false;
+  try
+    c.echoFixed(int16([1 2; 3 4; 5 6]));
+  catch
+    fixedShapeRejected = true;
+  end
+  failures = failures + ~check(fixedShapeRejected, ...
+                               'typed Eigen input rejects both wrong fixed extents');
+
   % --- enum arg + return ---
   failures = failures + ~check(c.colorValue(demo.Color.Blue) == 2, 'enum arg');
   failures = failures + ~check(c.favorite() == demo.Color.Green, 'enum return');

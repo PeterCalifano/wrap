@@ -8,6 +8,7 @@
 #include <gtsam/base/Matrix.h>
 #include <gtsam/base/Vector.h>
 
+#include <cstdint>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -69,6 +70,26 @@ namespace demo
         // (C: uint32, C++: logical).
         gtsam::Vector echoVector(const gtsam::Vector &v) const { return v; }
         gtsam::Matrix echoMatrix(const gtsam::Matrix &m) const { return m; }
+        Eigen::Matrix<std::uint8_t, Eigen::Dynamic, Eigen::Dynamic> echoBytes(
+            const Eigen::Matrix<std::uint8_t, Eigen::Dynamic, Eigen::Dynamic> &values) const
+        {
+            return values;
+        }
+        Eigen::Matrix<float, Eigen::Dynamic, Eigen::Dynamic> echoSingles(
+            const Eigen::Matrix<float, Eigen::Dynamic, Eigen::Dynamic> &values) const
+        {
+            return values;
+        }
+        Eigen::Matrix<std::uint64_t, Eigen::Dynamic, 1> echoOffsets(
+            const Eigen::Matrix<std::uint64_t, Eigen::Dynamic, 1> &values) const
+        {
+            return values;
+        }
+        Eigen::Matrix<std::int16_t, 2, 3> echoFixed(
+            const Eigen::Matrix<std::int16_t, 2, 3> &values) const
+        {
+            return values;
+        }
         void noop() const {}
         int echoInt(int x) const { return x; }
         bool echoBool(bool b) const { return b; }

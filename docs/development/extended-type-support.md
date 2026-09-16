@@ -1,4 +1,26 @@
-# Plan: extend MATLAB wrapper type support (typed Eigen, std::vector, float)
+# Plan: extend MATLAB wrapper type support
+
+## Implementation status
+
+Typed `Eigen::Matrix<T, Rows, Cols>` transport is implemented and validated for
+both MATLAB MEX APIs. It preserves the exact MATLAB numeric class, validates
+that inputs are exactly two-dimensional, validates fixed dimensions, and leaves
+the existing double `gtsam::Vector` and `gtsam::Matrix` paths unchanged. Both
+plain and `std::`-qualified fixed-width integer spellings are accepted, and
+`size_t` follows the host pointer width. Typed matrices must use column-major
+Eigen storage. Numeric `std::vector`, cell-string transport, and standalone
+`float` remain separate, unimplemented extensions;
+they were not needed by the descriptor-wrapper consumer and are intentionally
+outside this completed increment.
+
+The checklist below records the original broader proposal; its unmarked items
+are not a status report for the completed typed-Eigen increment.
+
+On 2026-09-16, `pytest tests/ -q` passed 117/117 tests, including real MATLAB
+runtime builds for both C and C++ MEX APIs. Runtime cases cover exact `uint8`,
+`single`, `uint64`, and fixed `int16` classes, column-major ordering, values
+beyond double's exact integer range, fixed dimensions, and wrong-rank/class/shape
+rejection. Pybind generation and existing double-matrix tests also passed.
 
 ## Context
 
@@ -22,7 +44,7 @@ Decisions (from user):
   gtsam double.
 - Element (scalar) types: all with a MATLAB class - double, single (`float`),
   int8/uint8/int16/uint16/int32/uint32/int64/uint64, `int` -> int32,
-  `size_t` -> uint64, `bool` -> logical.
+  `size_t` -> the host-width unsigned class, `bool` -> logical.
 - Plus `float` standalone scalar and `std::vector<std::string>` -> cellstr.
 - NOT `std::vector<ClassType>`.
 
@@ -152,7 +174,7 @@ These helpers use only the array factory (no engine), so the C++ ones need NO
 
 - Eigen fixed-size unwrap: `EigenT(rows, cols)` asserts dimensions for fixed
   sizes; validate through the build gate (and accept dynamic forms).
-- `TypedArray<S>` / `createArray<S>` coverage for `size_t` (uint64) and `bool`.
+- `TypedArray<S>` / `createArray<S>` coverage for host-width `size_t` and `bool`.
 - Element-type policy: the `.m` `isa` guard enforces the exact MATLAB class, so
   `unwrap_eigen`/`unwrap_std_vector` require the matching type and error (via
   `typeName`/`describe`) rather than silently converting.

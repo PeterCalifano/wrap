@@ -194,6 +194,28 @@ PYBIND11_MODULE({module_name}, m_) {{
             content)
         self.assertIn('gtwrap::internal::py_arg<int>("count") = 1', content)
 
+    def test_typed_eigen_matrices_preserve_cpp_types(self):
+        """Pybind generation leaves typed Eigen matrices intact for its caster."""
+        source = osp.join(self.INTERFACE_DIR, 'typed_eigen.i')
+        output = self.wrap_content([source], 'typed_eigen_py',
+                                   self.PYTHON_ACTUAL_DIR)
+
+        with open(output, 'r', encoding='UTF-8') as f:
+            content = f.read()
+
+        self.assertIn(
+            'const Eigen::Matrix<uint8_t, Eigen::Dynamic, Eigen::Dynamic>& values',
+            content)
+        self.assertIn(
+            'const Eigen::Matrix<std::uint8_t, Eigen::Dynamic, Eigen::Dynamic>& values',
+            content)
+        self.assertIn(
+            'const Eigen::Matrix<float, Eigen::Dynamic, Eigen::Dynamic>& values',
+            content)
+        self.assertIn(
+            'const Eigen::Matrix<uint64_t, Eigen::Dynamic, 1>& values',
+            content)
+
     def test_const_ref_return_policy(self):
         """Test that methods returning const T& emit reference_internal policy.
 

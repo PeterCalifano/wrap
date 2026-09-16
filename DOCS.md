@@ -13,6 +13,9 @@ The python wrapper supports keyword arguments for functions/methods. Hence, the 
 
 - Methods can return
     - Eigen types: `gtsam::Matrix`, `gtsam::Vector`.
+    - Typed matrices `Eigen::Matrix<T, Rows, Cols>` for real numeric `T` values
+      (`double`, `float`, `int`, `size_t`, and fixed-width signed/unsigned integers).
+      Use Eigen's default column-major storage; row-major matrices are not supported.
     - C/C++ basic types: `string`, `bool`, `size_t`, `int`, `double`, `char`, `unsigned char`.
     - `void`
     - Any class with which be copied with `std::make_shared()`.
@@ -35,6 +38,10 @@ The python wrapper supports keyword arguments for functions/methods. Hence, the 
 
 - Arguments to functions can be any of
     - Eigen types: `gtsam::Matrix`, `gtsam::Vector`.
+    - Typed matrices `Eigen::Matrix<T, Rows, Cols>` using the exact matching
+      MATLAB numeric class; inputs must be two-dimensional and fixed Eigen
+      dimensions are checked before MEX dispatch. Both `uint8_t` and
+      `std::uint8_t`-style fixed-width spellings are accepted.
     - Eigen types and classes as an optionally const reference.
     - C/C++ basic types: `string`, `bool`, `size_t`, `size_t`, `double`, `char`, `unsigned char`.
     - Any class with which be copied with `std::make_shared()` (except Eigen).

@@ -1,5 +1,6 @@
 """Mixins for reducing the amount of boilerplate in the main wrapper class."""
 
+import struct
 from typing import Any
 
 import gtwrap.interface_parser as parser
@@ -40,6 +41,106 @@ class CheckMixin:
     whitelist: tuple = ('serializable', 'serialize')
     # Datatypes that do not need to be checked in methods
     not_check_type: list = []
+
+    eigen_scalar_matlab_types: dict[str, str] = {
+        "double": "double",
+        "float": "single",
+        "int": "int32",
+        "size_t": "uint64" if struct.calcsize("P") == 8 else "uint32",
+        "int8_t": "int8",
+        "uint8_t": "uint8",
+        "int16_t": "int16",
+        "uint16_t": "uint16",
+        "int32_t": "int32",
+        "uint32_t": "uint32",
+        "int64_t": "int64",
+        "uint64_t": "uint64",
+    }
+
+    def is_eigen_matrix(self, arg_type: parser.Type) -> bool:
+        """Identify an ``Eigen::Matrix<T, R, C>`` interface type.
+
+        Args:
+            arg_type: Parsed wrapper-interface type.
+
+        Returns:
+            Whether the type is an Eigen matrix with at least three template parameters.
+        """
+        return (isinstance(arg_type, parser.TemplatedType) and
+                arg_type.typename.name == "Matrix" and
+                "Eigen" in arg_type.typename.namespaces and
+                len(arg_type.template_params) >= 3)
+
+    def eigen_scalar(self, arg_type: parser.Type) -> str | None:
+        """Return the scalar spelling of a typed Eigen matrix.
+
+        Args:
+            arg_type: Parsed wrapper-interface type.
+
+        Returns:
+            The scalar name without a leading ``std::``, or ``None`` when the
+            type is not an ``Eigen::Matrix<Scalar, Rows, Cols>``.
+        """
+        if not self.is_eigen_matrix(arg_type):
+            return None
+
+        scalar = str(arg_type.template_params[0])
+        return scalar.removeprefix("std::")
+
+    def is_typed_eigen_matrix(self, arg_type: parser.Type) -> bool:
+        """Identify an Eigen matrix with a supported MATLAB scalar class.
+
+        Args:
+            arg_type: Parsed wrapper-interface type.
+
+        Returns:
+            Whether the scalar has an exact matching MATLAB numeric class.
+        """
+        scalar = self.eigen_scalar(arg_type)
+        return scalar in self.eigen_scalar_matlab_types
+
+    def eigen_matlab_class(self, arg_type: parser.Type) -> str | None:
+        """Find the exact MATLAB class required by a typed Eigen matrix.
+
+        Args:
+            arg_type: Parsed wrapper-interface type.
+
+        Returns:
+            The MATLAB numeric class name, or ``None`` for an unsupported type.
+        """
+        scalar = self.eigen_scalar(arg_type)
+        return self.eigen_scalar_matlab_types.get(scalar) if scalar else None
+
+    def validate_eigen_matrix(self, arg_type: parser.Type) -> None:
+        """Reject Eigen matrix scalars without an exact MATLAB numeric class.
+
+        Args:
+            arg_type: Parsed wrapper-interface type.
+
+        Raises:
+            ValueError: If an Eigen matrix uses an unsupported scalar type.
+        """
+        if self.is_eigen_matrix(arg_type) and not self.is_typed_eigen_matrix(
+                arg_type):
+            raise ValueError(
+                "Unsupported Eigen matrix scalar: {}".format(
+                    self.eigen_scalar(arg_type)))
+
+    def eigen_dimensions(self, arg_type: parser.Type) -> tuple[str, str] | None:
+        """Read the row and column extents of a supported Eigen matrix.
+
+        Args:
+            arg_type: Parsed wrapper-interface type.
+
+        Returns:
+            Row and column expressions, or ``None`` for an unsupported type.
+        """
+        if not self.is_typed_eigen_matrix(arg_type):
+            return None
+
+        rows = str(arg_type.template_params[1])
+        cols = str(arg_type.template_params[2])
+        return rows, cols
 
     def _has_serialization(self, cls):
         for m in cls.methods:
@@ -160,7 +261,11 @@ class FormatMixin:
 
         if include_namespace:
             for namespace in type_name.namespaces:
-                if name not in self.ignore_namespace and namespace != '':
+                preserve_eigen_namespace = (
+                    name == 'Matrix' and namespace == 'Eigen' and
+                    len(type_name.instantiations) >= 3)
+                if (name not in self.ignore_namespace or
+                        preserve_eigen_namespace) and namespace != '':
                     formatted_type_name += namespace + separator
 
         # Get string representation so we can use as dict key.

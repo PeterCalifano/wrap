@@ -150,6 +150,61 @@ class TestWrap(unittest.TestCase):
         self.assertIn('Eigen::Index m', header_content)
         self.assertIn('Stride(m, 1)', header_content)
 
+    def test_typed_eigen_matrices_use_numeric_matlab_arrays(self):
+        """Typed Eigen matrices preserve scalar classes and fixed dimensions."""
+        file = osp.join(self.INTERFACE_DIR, 'typed_eigen.i')
+        wrapper = MatlabWrapper(module_name='typed_eigen',
+                                top_module_namespace=['typed_eigen'],
+                                ignore_classes=[''])
+
+        wrapper.wrap([file], path=self.MATLAB_ACTUAL_DIR)
+
+        cpp_file = osp.join(self.MATLAB_ACTUAL_DIR, 'typed_eigen_wrapper.cpp')
+        with open(cpp_file, 'r', encoding='UTF-8') as f:
+            cpp_content = f.read()
+
+        self.assertIn(
+            'unwrap_eigen< Eigen::Matrix<uint8_t,Eigen::Dynamic,Eigen::Dynamic> >',
+            cpp_content)
+        self.assertIn(
+            'unwrap_eigen< Eigen::Matrix<std::uint8_t,Eigen::Dynamic,Eigen::Dynamic> >',
+            cpp_content)
+        self.assertIn(
+            'unwrap_eigen< Eigen::Matrix<float,Eigen::Dynamic,Eigen::Dynamic> >',
+            cpp_content)
+        self.assertIn(
+            'unwrap_eigen< Eigen::Matrix<uint64_t,Eigen::Dynamic,1> >',
+            cpp_content)
+        self.assertIn(
+            'unwrap_eigen< Eigen::Matrix<std::int16_t,2,3> >',
+            cpp_content)
+        self.assertGreaterEqual(cpp_content.count('wrap_eigen('), 3)
+
+        m_file = osp.join(self.MATLAB_ACTUAL_DIR, '+typed_eigen',
+                          'TypedEigenFixture.m')
+        with open(m_file, 'r', encoding='UTF-8') as f:
+            matlab_content = f.read()
+
+        self.assertIn("isa(varargin{1},'uint8')", matlab_content)
+        self.assertIn("isa(varargin{1},'single')", matlab_content)
+        self.assertIn("isa(varargin{1},'uint64')", matlab_content)
+        self.assertIn("isa(varargin{1},'int16')", matlab_content)
+        self.assertIn('ismatrix(varargin{1})', matlab_content)
+        self.assertIn('size(varargin{1},2)==1', matlab_content)
+        self.assertIn('size(varargin{1},1)==2', matlab_content)
+        self.assertIn('size(varargin{1},2)==3', matlab_content)
+
+    def test_unsupported_typed_eigen_scalar_is_rejected(self):
+        """Unsupported Eigen scalars fail generation instead of losing type."""
+        file = osp.join(self.INTERFACE_DIR, 'typed_eigen_unsupported.i')
+        wrapper = MatlabWrapper(module_name='typed_eigen_unsupported',
+                                top_module_namespace=['typed_eigen'],
+                                ignore_classes=[''])
+
+        with self.assertRaisesRegex(ValueError,
+                                    'Unsupported Eigen matrix scalar.*bool'):
+            wrapper.wrap([file], path=self.MATLAB_ACTUAL_DIR)
+
     def test_geometry(self):
         """
         Check generation of matlab geometry wrapper.
@@ -648,6 +703,45 @@ class TestWrapCpp(unittest.TestCase):
             os.system(f"diff {actual} {expected}")
         self.assertTrue(filecmp.cmp(actual, expected, shallow=False),
                         f"Mismatch for {label}")
+
+    def test_cpp_typed_eigen_matrices_share_the_numeric_contract(self):
+        """The C++ MEX target emits the same typed Eigen conversions."""
+        out = self._generate('typed_eigen', ['typed_eigen.i'],
+                             dict(top_module_namespace=['typed_eigen']))
+
+        cpp_file = osp.join(out, 'typed_eigen_wrapper.cpp')
+        with open(cpp_file, 'r', encoding='UTF-8') as f:
+            cpp_content = f.read()
+
+        self.assertIn(
+            'unwrap_eigen< Eigen::Matrix<uint8_t,Eigen::Dynamic,Eigen::Dynamic> >',
+            cpp_content)
+        self.assertIn(
+            'unwrap_eigen< Eigen::Matrix<std::uint8_t,Eigen::Dynamic,Eigen::Dynamic> >',
+            cpp_content)
+        self.assertIn(
+            'unwrap_eigen< Eigen::Matrix<float,Eigen::Dynamic,Eigen::Dynamic> >',
+            cpp_content)
+        self.assertIn(
+            'unwrap_eigen< Eigen::Matrix<uint64_t,Eigen::Dynamic,1> >',
+            cpp_content)
+        self.assertIn(
+            'unwrap_eigen< Eigen::Matrix<std::int16_t,2,3> >',
+            cpp_content)
+        self.assertGreaterEqual(cpp_content.count('wrap_eigen('), 3)
+
+        m_file = osp.join(out, '+typed_eigen', 'TypedEigenFixture.m')
+        with open(m_file, 'r', encoding='UTF-8') as f:
+            matlab_content = f.read()
+
+        self.assertIn("isa(varargin{1},'uint8')", matlab_content)
+        self.assertIn("isa(varargin{1},'single')", matlab_content)
+        self.assertIn("isa(varargin{1},'uint64')", matlab_content)
+        self.assertIn("isa(varargin{1},'int16')", matlab_content)
+        self.assertIn('ismatrix(varargin{1})', matlab_content)
+        self.assertIn('size(varargin{1},2)==1', matlab_content)
+        self.assertIn('size(varargin{1},1)==2', matlab_content)
+        self.assertIn('size(varargin{1},2)==3', matlab_content)
 
     def test_cpp_modules_match_expected(self):
         """Each module's .cpp matches the C++ golden and its .m the C target."""
