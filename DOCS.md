@@ -98,7 +98,7 @@ The python wrapper supports keyword arguments for functions/methods. Hence, the 
 
 - Pointer types
     - To declare a simple/raw pointer, simply add an `@` to the class name, e.g.`Pose3@`.
-    - To declare a shared pointer (e.g. `gtsam::noiseModel::Base::shared_ptr`), use an asterisk (i.e. `*`). E.g. `gtsam::noiseModel::Base*` to define the wrapping for the `Base` noise model shared pointer.
+    - To declare a shared pointer (e.g. `gtsam::noiseModel::Base::shared_ptr`), use an asterisk (i.e. `*`). E.g. `gtsam::noiseModel::Base*` to define the wrapping for the `Base` noise model shared pointer. `std::shared_ptr<gtsam::noiseModel::Base>` is equivalent.
 
 - Comments can use either C++ or C style, with multiple lines.
 
