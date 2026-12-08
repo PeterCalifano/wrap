@@ -150,6 +150,8 @@ The python wrapper supports keyword arguments for functions/methods. Hence, the 
     - Forward declarations must also be marked virtual, e.g. `virtual class ns::Base;` and
       also `virtual class ns::Derived;`.
     - Pure virtual (abstract) classes should list no constructors in the interface file.
+    - If a function returns a derived type that is missing from the interface file, MATLAB and Python give no error.
+      They return the declared base class, without the methods of the derived type. Declare the derived class to use them.
     - Virtual classes must have a `clone()` function in C++ (though it does not have to be included
       in the interface file). `clone()` will be called whenever an object copy is needed, instead
       of using the copy constructor (which is used for non-virtual objects).
