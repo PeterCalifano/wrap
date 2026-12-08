@@ -125,6 +125,34 @@ function run_test(toolboxDir, api)
   failures = failures + ~check(fixedShapeRejected, ...
                                'typed Eigen input rejects both wrong fixed extents');
 
+  % --- fixed-size Eigen aliases are double arrays ---
+  fixedDouble = [1 2 3; 4 5 6];
+  failures = failures + ~check(isequal(c.echoMatrix23(fixedDouble), fixedDouble), ...
+                               'fixed-size matrix values + ordering');
+  failures = failures + ~check(isequal(c.echoVector3([1; 2; 3]), [1; 2; 3]), ...
+                               'fixed-size vector values');
+  fixedDoubleRejected = 0;
+  for wrongShape = {fixedDouble', zeros(2, 3, 2), zeros(2, 2)}
+    try
+      c.echoMatrix23(wrongShape{1});
+    catch
+      fixedDoubleRejected = fixedDoubleRejected + 1;
+    end
+  end
+  failures = failures + ~check(fixedDoubleRejected == 3, ...
+                               'fixed-size matrix rejects other shapes');
+
+  % --- std::optional: [] is an empty optional ---
+  failures = failures + ~check(isequal(c.echoOptional(2.5), 2.5), ...
+                               'optional scalar with a value');
+  failures = failures + ~check(isequal(c.echoOptional([]), []), ...
+                               'empty optional scalar');
+  optionalCounter = c.echoOptionalCounter(demo.Counter(4));
+  failures = failures + ~check(optionalCounter.count() == 4, ...
+                               'optional object with a value');
+  failures = failures + ~check(isequal(c.echoOptionalCounter([]), []), ...
+                               'empty optional object');
+
   % --- enum arg + return ---
   failures = failures + ~check(c.colorValue(demo.Color.Blue) == 2, 'enum arg');
   failures = failures + ~check(c.favorite() == demo.Color.Green, 'enum return');
@@ -141,6 +169,21 @@ function run_test(toolboxDir, api)
                                'base-returning factory yields declared type');
   failures = failures + ~check(abs(s.area() - pi * 4) < 1e-9, ...
                                'virtual dispatch through base proxy');
+
+  % --- std::shared_ptr<Shape> keeps the derived class and the same object ---
+  sameShape = demo.echoShape(s);
+  failures = failures + ~check(isa(sameShape, 'demo.Circle'), ...
+                               'shared_ptr return yields the derived class');
+  delete(sameShape);
+  failures = failures + ~check(abs(s.area() - pi * 4) < 1e-9, ...
+                               'shared object outlives a deleted proxy');
+
+  % --- Square is missing from the interface file, so MATLAB gets a Shape ---
+  square = demo.makeSquare(3.0);
+  failures = failures + ~check(strcmp(class(square), 'demo.Shape'), ...
+                               'undeclared derived type yields the declared class');
+  failures = failures + ~check(square.area() == 9, ...
+                               'undeclared derived type keeps virtual dispatch');
 
   % --- derived class directly: ctor + derived-only method; constructing a
   %     Circle also registers it under the MyBase collector. ---
@@ -189,6 +232,8 @@ function run_test(toolboxDir, api)
   delete(d);
   delete(s);
   delete(c2);
+  delete(square);
+  delete(optionalCounter);
   delete(other);
   clear mex;                  % triggers ~MexFunction / _deleteAllObjects
 

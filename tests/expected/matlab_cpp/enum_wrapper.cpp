@@ -204,7 +204,7 @@ void gtsamOptimizerGaussNewtonParams_constructor_13(Context& ctx, int nargout, O
 {
   typedef std::shared_ptr<gtsam::Optimizer<gtsam::GaussNewtonParams>> Shared;
 
-  Optimizer<gtsam::GaussNewtonParams>::Verbosity verbosity = unwrap_enum<Optimizer<gtsam::GaussNewtonParams>::Verbosity>(ctx, in[0]);
+  gtsam::Optimizer<gtsam::GaussNewtonParams>::Verbosity verbosity = unwrap_enum<gtsam::Optimizer<gtsam::GaussNewtonParams>::Verbosity>(ctx, in[0]);
   Shared *self = new Shared(new gtsam::Optimizer<gtsam::GaussNewtonParams>(verbosity));
   collector_gtsamOptimizerGaussNewtonParams.insert(self);
   out[0] = make_handle<Shared>(self);
@@ -242,7 +242,7 @@ void gtsamOptimizerGaussNewtonParams_setVerbosity_17(Context& ctx, int nargout, 
 {
   checkArguments("setVerbosity",nargout,nargin-1,1);
   auto obj = unwrap_shared_ptr<gtsam::Optimizer<gtsam::GaussNewtonParams>>(ctx, in[0], "ptr_gtsamOptimizerGaussNewtonParams");
-  Optimizer<gtsam::GaussNewtonParams>::Verbosity value = unwrap_enum<Optimizer<gtsam::GaussNewtonParams>::Verbosity>(ctx, in[1]);
+  gtsam::Optimizer<gtsam::GaussNewtonParams>::Verbosity value = unwrap_enum<gtsam::Optimizer<gtsam::GaussNewtonParams>::Verbosity>(ctx, in[1]);
   obj->setVerbosity(value);
 }
 

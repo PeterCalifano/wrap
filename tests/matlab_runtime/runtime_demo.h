@@ -10,6 +10,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 
@@ -90,6 +91,13 @@ namespace demo
         {
             return values;
         }
+        gtsam::Matrix23 echoMatrix23(const gtsam::Matrix23 &values) const { return values; }
+        gtsam::Vector3 echoVector3(const gtsam::Vector3 &values) const { return values; }
+        std::optional<double> echoOptional(const std::optional<double> &value) const { return value; }
+        std::optional<Counter> echoOptionalCounter(const std::optional<Counter> &value) const
+        {
+            return value;
+        }
         void noop() const {}
         int echoInt(int x) const { return x; }
         bool echoBool(bool b) const { return b; }
@@ -135,9 +143,33 @@ namespace demo
         }
     };
 
+    // Not declared in runtime_demo.i.
+    class Square : public Shape
+    {
+        double side_;
+
+      public:
+        explicit Square(double side) : side_(side) {}
+        double area() const override { return side_ * side_; }
+        std::shared_ptr<Shape> clone() const override
+        {
+            return std::make_shared<Square>(*this);
+        }
+    };
+
     inline std::shared_ptr<Shape> makeCircle(double r)
     {
         return std::make_shared<Circle>(r);
+    }
+
+    inline std::shared_ptr<Shape> makeSquare(double side)
+    {
+        return std::make_shared<Square>(side);
+    }
+
+    inline std::shared_ptr<Shape> echoShape(const std::shared_ptr<Shape> &shape)
+    {
+        return shape;
     }
 
 } // namespace demo

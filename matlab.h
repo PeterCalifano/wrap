@@ -33,22 +33,21 @@ using gtsam::Point2;
 using gtsam::Point3;
 using gtsam::Vector;
 
-extern "C"
-{
 #include <mex.h>
-}
 
 #include <cstddef>
 #include <cstdint>
 #include <iostream>
 #include <limits>
 #include <list>
+#include <optional>
 #include <set>
 #include <sstream>
 #include <streambuf>
 #include <string>
 #include <type_traits>
 #include <typeinfo>
+#include <utility>
 
 using namespace std;
 
@@ -335,6 +334,19 @@ mxArray *wrap(const Class &value)
     }
 }
 
+/**
+ * Wrap a C++ optional as either MATLAB [] or the normally wrapped value.
+ *
+ * The callback keeps ownership policy in the generated wrapper: scalar and
+ * matrix values are copied into MATLAB arrays, while wrapped class values can
+ * be copied into a shared_ptr-backed MATLAB proxy.
+ */
+template <typename Class, typename Wrapper>
+mxArray* wrap_optional(const std::optional<Class>& value, Wrapper&& wrapper) {
+  if (!value) return mxCreateDoubleMatrix(0, 0, mxREAL);
+  return std::forward<Wrapper>(wrapper)(*value);
+}
+
 // specialization to string
 // wraps into a character array
 template <>
@@ -366,15 +378,6 @@ mxArray *wrap<bool>(const bool &value)
     return result;
 }
 
-// specialization to size_t; omit it where size_t is uint64_t and would
-// duplicate the explicit uint64_t specialization.
-#if (!defined(_WIN64) && !defined(__LP64__)) || defined(__CUDACC__)
-template<>
-mxArray* wrap<size_t>(const size_t& value) {
-  return wrapIntegralScalar(value);
-}
-#endif
-
 // specialization to int
 template <>
 mxArray *wrap<int>(const int &value)
@@ -387,6 +390,24 @@ template <>
 mxArray *wrap<double>(const double &value)
 {
     return mxCreateDoubleScalar(value);
+}
+
+// Wrap a fixed-size Eigen matrix or vector as a MATLAB double array.
+template <typename Derived>
+mxArray* wrapFixedSizeEigen(const Eigen::MatrixBase<Derived>& value) {
+  static_assert(std::is_same<typename Derived::Scalar, double>::value,
+                "MATLAB wrappers only support double-valued Eigen aliases");
+  const mwSize rows = static_cast<mwSize>(value.rows());
+  const mwSize cols = static_cast<mwSize>(value.cols());
+  mxArray* result = mxCreateDoubleMatrix(rows, cols, mxREAL);
+  double* data = mxGetPr(result);
+  for (mwSize j = 0; j < cols; ++j) {
+    for (mwSize i = 0; i < rows; ++i, ++data) {
+      *data = value(static_cast<Eigen::Index>(i),
+                    static_cast<Eigen::Index>(j));
+    }
+  }
+  return result;
 }
 
 // wrap a const Eigen vector into a double vector
@@ -525,6 +546,15 @@ T unwrap(const mxArray *array)
     }
 }
 
+/** Unwrap MATLAB [] as nullopt, or unwrap an engaged optional's value. */
+template <typename Class, typename Unwrapper>
+std::optional<Class> unwrap_optional(const mxArray* array,
+                                     Unwrapper&& unwrapper) {
+  if (mxIsEmpty(array)) return std::nullopt;
+  return std::optional<Class>{
+      std::forward<Unwrapper>(unwrapper)(array)};
+}
+
 /// @brief Unwrap from matlab array to C++ enum type
 /// @tparam T The C++ enum type
 /// @param array Matlab mxArray
@@ -621,30 +651,42 @@ int unwrap<int>(const mxArray *array)
     return myGetScalar<int>(array);
 }
 
-// specialization to gtsam::Key which is an alias for uint64_t
-template<>
-uint64_t unwrap<uint64_t>(const mxArray* array) {
-  checkScalar(array,"unwrap<uint64_t>");
-  return myGetScalar<uint64_t>(array);
-}
-
-// specialization to size_t; omit it on Win64 because size_t is uint64_t there
-// and would duplicate unwrap<uint64_t>. The __CUDACC__ case intentionally
-// bypasses the Win64 guard when compiling with CUDA.
-#if (!defined(_WIN64) && !defined(__LP64__)) || defined(__CUDACC__)
-template<>
-size_t unwrap<size_t>(const mxArray* array) {
-  checkScalar(array, "unwrap<size_t>");
-  return myGetScalar<size_t>(array);
-}
-#endif
-
 // specialization to double
 template <>
 double unwrap<double>(const mxArray *array)
 {
     checkScalar(array, "unwrap<double>");
     return myGetScalar<double>(array);
+}
+
+// Unwrap a MATLAB double array into a fixed-size Eigen matrix or vector.
+template <typename EigenType>
+EigenType unwrapFixedSizeEigen(const mxArray* array) {
+  static_assert(std::is_same<typename EigenType::Scalar, double>::value,
+                "MATLAB wrappers only support double-valued Eigen aliases");
+  static_assert(EigenType::RowsAtCompileTime != Eigen::Dynamic &&
+                    EigenType::ColsAtCompileTime != Eigen::Dynamic,
+                "unwrapFixedSizeEigen requires a fixed-size Eigen type");
+  if (!mxIsDouble(array) || mxIsComplex(array) || mxIsSparse(array)) {
+    error("unwrapFixedSizeEigen: not a full real double matrix");
+  }
+
+  const mwSize rows = mxGetM(array);
+  const mwSize cols = mxGetN(array);
+  if (rows != static_cast<mwSize>(EigenType::RowsAtCompileTime) ||
+      cols != static_cast<mwSize>(EigenType::ColsAtCompileTime)) {
+    error("unwrapFixedSizeEigen: matrix dimensions do not match C++ type");
+  }
+
+  const double* data = static_cast<const double*>(mxGetData(array));
+  EigenType result;
+  for (mwSize j = 0; j < cols; ++j) {
+    for (mwSize i = 0; i < rows; ++i, ++data) {
+      result(static_cast<Eigen::Index>(i), static_cast<Eigen::Index>(j)) =
+          *data;
+    }
+  }
+  return result;
 }
 
 // specialization to Eigen vector
@@ -825,7 +867,7 @@ mxArray *create_object(
     input[1] = mxCreateNumericMatrix(1, 1, mxUINT32OR64_CLASS, mxREAL);
     *reinterpret_cast<void **>(mxGetData(input[1])) = pointer;
     // If the class is virtual, use the RTTI name to look up the derived matlab type
-    const char *derivedClassName;
+    string derivedClassName = classname;
     if (isVirtual)
     {
         const mxArray *rttiRegistry = mexGetVariablePtr("global", "gtsamwrap_rttiRegistry");
@@ -838,49 +880,21 @@ mxArray *create_object(
                 "  You can issue 'clear all' to completely clear the workspace, and next time a wrapped object is"
                 " created the RTTI registry will be recreated.");
         }
+        // A derived type that is missing from the interface files gets the declared class, as in
+        // pybind11. This is not an error, but the methods of the derived type are not available.
         const mxArray *derivedNameMx = mxGetField(rttiRegistry, 0, rttiName);
-        if (!derivedNameMx)
-        {
-            gtwrap::DestroyArray(input[0]);
-            gtwrap::DestroyArray(input[1]);
-            gtwrap::MexErrMsgTxt((
-                                     "wrap:  The derived class type " + string(rttiName) + " was not found in the RTTI registry.  "
-                                                                                           "Try calling 'clear all' twice consecutively - we have seen things not get unloaded properly the "
-                                                                                           "first time.  If this does not work, this may indicate an inconsistency in your wrap interface file.  "
-                                                                                           "The most likely cause for this is that a base class was marked virtual in the wrap interface "
-                                                                                           "definition header file for your module, but a derived type was returned by a C++ "
-                                                                                           "function and that derived type was not marked virtual (or was not specified in the wrap interface "
-                                                                                           "definition header at all).")
-                                     .c_str());
-        }
-        size_t strLen = mxGetN(derivedNameMx);
-        char *buf = new char[strLen + 1];
-        if (mxGetString(derivedNameMx, buf, strLen + 1))
-        {
-            delete[] buf;
-            gtwrap::DestroyArray(input[0]);
-            gtwrap::DestroyArray(input[1]);
-            gtwrap::MexErrMsgTxt("wrap:  Internal error reading RTTI table, try 'clear all' to clear your workspace and reinitialize the toolbox.");
-        }
-        derivedClassName = buf;
+        if (derivedNameMx)
+            derivedClassName = unwrap<string>(derivedNameMx);
         input[2] = mxCreateString("void");
         nargin = 3;
     }
-    else
-    {
-        derivedClassName = classname.c_str();
-    }
     // Call special pointer constructor, which sets 'self'
     mxArray *exception =
-        mexCallMATLABWithTrap(1, &result, nargin, input, derivedClassName);
+        mexCallMATLABWithTrap(1, &result, nargin, input, derivedClassName.c_str());
     // Deallocate our memory
     gtwrap::DestroyArray(input[0]);
     gtwrap::DestroyArray(input[1]);
-    if (isVirtual)
-    {
-        gtwrap::DestroyArray(input[2]);
-        delete[] derivedClassName;
-    }
+    gtwrap::DestroyArray(input[2]);
     if (exception || !result)
     {
         if (constructionError)

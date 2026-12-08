@@ -35,6 +35,10 @@ class MatlabWrapper(CheckMixin, FormatMixin):
     _rtti_register_template = WrapperTemplate.rtti_register
     _upcast_from_void_template = \
         WrapperTemplate.collector_function_upcast_from_void
+    # Input array type, lambda capture and empty array used for std::optional.
+    _input_type = 'const mxArray*'
+    _lambda_capture = ''
+    _empty_array = 'mxCreateDoubleMatrix(0, 0, mxREAL)'
 
     def _runtime_include(self):
         """Header block included at the top of the generated wrapper."""
@@ -118,6 +122,8 @@ class MatlabWrapper(CheckMixin, FormatMixin):
         self.classes_elems: Dict[Union[parser.Class,
                                        instantiator.InstantiatedClass],
                                  int] = {}
+        # Qualified C++ enum names map to their C++ and MATLAB value types.
+        self.enum_names: Dict[str, tuple[str, str]] = {}
         # Id for ordering global functions in the wrapper
         self.global_function_id = 0
         # Files and their content
@@ -178,6 +184,23 @@ class MatlabWrapper(CheckMixin, FormatMixin):
         if self.classes_elems.get(instantiated_class) is None:
             self.classes_elems[instantiated_class] = 0
             self.classes.append(instantiated_class)
+
+    def _register_enums(self, namespace):
+        """Collect enum owners before generating references to their types."""
+        for element in namespace.content:
+            if isinstance(element, parser.Namespace):
+                self._register_enums(element)
+            elif isinstance(element, parser.Enum):
+                names = namespace.full_namespaces()[1:] + [element.name]
+                cpp_name = '::'.join(names)
+                self.enum_names[cpp_name] = (cpp_name, '.'.join(names))
+            elif isinstance(element, instantiator.InstantiatedClass):
+                names = element.namespaces()[1:] + [element.name]
+                for enum in element.enums:
+                    cpp_name = f'{element.to_cpp()}::{enum.name}'
+                    value = (cpp_name, '.'.join(names + [enum.name]))
+                    self.enum_names[cpp_name] = value
+                    self.enum_names['::'.join(names + [enum.name])] = value
 
     def _update_wrapper_id(self,
                            collector_function=None,
@@ -304,7 +327,68 @@ class MatlabWrapper(CheckMixin, FormatMixin):
 
         return arg_wrap
 
-    def _wrap_variable_arguments(self, args, wrap_datatypes=True):
+    def _matlab_type_check(self,
+                           ctype,
+                           variable,
+                           wrap_datatypes=True,
+                           instantiated_class=None):
+        """Return the MATLAB predicate used to dispatch one argument."""
+        if self.is_optional(ctype):
+            value_check = self._matlab_type_check(
+                self.optional_value_type(ctype), variable, wrap_datatypes,
+                instantiated_class)
+            if not value_check:
+                return ''
+            return '({empty} || {value_check})'.format(
+                empty=f'isempty({variable})', value_check=value_check)
+
+        enum = self.resolve_enum(ctype, instantiated_class)
+        if enum:
+            return f"isa({variable},'{enum[1]}')"
+
+        name = ctype.typename.name
+        if name in self.not_check_type:
+            return ''
+
+        self.validate_eigen_matrix(ctype)
+        if self.is_typed_eigen_matrix(ctype):
+            check_type = self.eigen_matlab_class(ctype)
+        elif self.is_fixed_size_eigen_value(ctype):
+            check_type = 'double'
+        else:
+            check_type = self.data_type_param.get(name)
+        if self.data_type.get(check_type):
+            check_type = self.data_type[check_type]
+
+        if check_type is None:
+            check_type = self._format_type_name(
+                ctype.typename,
+                separator='.',
+                is_constructor=not wrap_datatypes)
+
+        checks = ["isa({variable},'{check_type}')".format(
+            variable=variable, check_type=check_type)]
+        if self.is_typed_eigen_matrix(ctype):
+            checks += self._typed_eigen_dimension_checks(ctype, variable)
+        elif name == 'Vector':
+            checks.append(f'size({variable},2)==1')
+        if name == 'Point2':
+            checks.append(f'size({variable},1)==2')
+            checks.append(f'size({variable},2)==1')
+        if name == 'Point3':
+            checks.append(f'size({variable},1)==3')
+            checks.append(f'size({variable},2)==1')
+
+        fixed_dimensions = self.fixed_size_eigen_dimensions(ctype)
+        if fixed_dimensions:
+            rows, cols = fixed_dimensions
+            checks.append(f'size({variable},1)=={rows}')
+            checks.append(f'size({variable},2)=={cols}')
+
+        return ' && '.join(checks)
+
+    def _wrap_variable_arguments(self, args, wrap_datatypes=True,
+                                instantiated_class=None):
         """ Wrap an interface_parser.ArgumentList into a statement of argument
         checks.
 
@@ -316,58 +400,21 @@ class MatlabWrapper(CheckMixin, FormatMixin):
         var_arg_wrap = ''
 
         for i, arg in enumerate(args.list(), 1):
-            name = arg.ctype.typename.name
-            if name in self.not_check_type:
-                continue
-
-            self.validate_eigen_matrix(arg.ctype)
-
-            check_type = self.eigen_matlab_class(arg.ctype)
-            if check_type is None:
-                check_type = self.data_type_param.get(name)
-
-            if self.data_type.get(check_type):
-                check_type = self.data_type[check_type]
-
-            if check_type is None:
-                check_type = self._format_type_name(
-                    arg.ctype.typename,
-                    separator='.',
-                    is_constructor=not wrap_datatypes)
-
-            var_arg_wrap += " && isa(varargin{{{num}}},'{data_type}')".format(
-                num=i, data_type=check_type)
-            if self.is_typed_eigen_matrix(arg.ctype):
-                var_arg_wrap += self._typed_eigen_dimension_checks(
-                    arg.ctype, i)
-            elif name == 'Vector':
-                var_arg_wrap += ' && size(varargin{{{num}}},2)==1'.format(
-                    num=i)
-            if name == 'Point2':
-                var_arg_wrap += ' && size(varargin{{{num}}},1)==2'.format(
-                    num=i)
-                var_arg_wrap += ' && size(varargin{{{num}}},2)==1'.format(
-                    num=i)
-            if name == 'Point3':
-                var_arg_wrap += ' && size(varargin{{{num}}},1)==3'.format(
-                    num=i)
-                var_arg_wrap += ' && size(varargin{{{num}}},2)==1'.format(
-                    num=i)
+            variable = f'varargin{{{i}}}'
+            check = self._matlab_type_check(arg.ctype, variable,
+                                            wrap_datatypes, instantiated_class)
+            if check:
+                var_arg_wrap += f' && {check}'
 
         return var_arg_wrap
 
     def _typed_eigen_dimension_checks(self, ctype: parser.Type,
-                                      arg_id: int) -> str:
+                                      variable: str) -> List[str]:
         """Emit MATLAB size guards for fixed Eigen dimensions."""
-        dimensions = self.eigen_dimensions(ctype)
-        if dimensions is None:
-            return ''
-
-        checks = ' && ismatrix(varargin{{{arg}}})'.format(arg=arg_id)
-        for dimension_id, extent in enumerate(dimensions, 1):
+        checks = [f'ismatrix({variable})']
+        for dimension_id, extent in enumerate(self.eigen_dimensions(ctype), 1):
             if extent != 'Eigen::Dynamic':
-                checks += ' && size(varargin{{{arg}}},{dim})=={extent}'.format(
-                    arg=arg_id, dim=dimension_id, extent=extent)
+                checks.append(f'size({variable},{dimension_id})=={extent}')
         return checks
 
     def _wrap_list_variable_arguments(self, args):
@@ -391,7 +438,8 @@ class MatlabWrapper(CheckMixin, FormatMixin):
 
         return var_list_wrap
 
-    def _wrap_method_check_statement(self, args: parser.ArgumentList):
+    def _wrap_method_check_statement(self, args: parser.ArgumentList,
+                                     instantiated_class=None):
         """
         Wrap the given arguments into either just a varargout call or a
         call in an if statement that checks if the parameters are accurate.
@@ -400,51 +448,30 @@ class MatlabWrapper(CheckMixin, FormatMixin):
         """
         arg_id = 1
 
-        param_count = len(args)
+        # Eigen Ref args are output arguments, not inputs — exclude from count.
+        eigen_ref_count = sum(1 for arg in args.list()
+                              if self.is_eigen_ref(arg.ctype))
+        param_count = len(args) - eigen_ref_count
         check_statement = 'if length(varargin) == {param_count}'.format(
             param_count=param_count)
 
         for _, arg in enumerate(args.list()):
-            name = arg.ctype.typename.name
-
-            if name in self.not_check_type:
-                arg_id += 1
+            # Eigen Ref args are outputs — skip isa() check entirely.
+            if self.is_eigen_ref(arg.ctype):
                 continue
 
-            self.validate_eigen_matrix(arg.ctype)
-
-            check_type = self.eigen_matlab_class(arg.ctype)
-            if check_type is None:
-                check_type = self.data_type_param.get(name)
-
-            if self.data_type.get(check_type):
-                check_type = self.data_type[check_type]
-
-            if check_type is None:
-                check_type = self._format_type_name(arg.ctype.typename,
-                                                    separator='.')
-
-            check_statement += " && isa(varargin{{{id}}},'{ctype}')".format(
-                id=arg_id, ctype=check_type)
-
-            if self.is_typed_eigen_matrix(arg.ctype):
-                check_statement += self._typed_eigen_dimension_checks(
-                    arg.ctype, arg_id)
-            elif name == 'Vector':
-                check_statement += ' && size(varargin{{{num}}},2)==1'.format(
-                    num=arg_id)
-            if name == 'Point2':
-                check_statement += ' && size(varargin{{{num}}},1)==2'.format(
-                    num=arg_id)
-                check_statement += ' && size(varargin{{{num}}},2)==1'.format(
-                    num=arg_id)
-            if name == 'Point3':
-                check_statement += ' && size(varargin{{{num}}},1)==3'.format(
-                    num=arg_id)
-                check_statement += ' && size(varargin{{{num}}},2)==1'.format(
-                    num=arg_id)
+            variable = f'varargin{{{arg_id}}}'
+            check = self._matlab_type_check(
+                arg.ctype, variable, instantiated_class=instantiated_class)
+            if check:
+                check_statement += f' && {check}'
 
             arg_id += 1
+
+        # If there are Ref output args, require nargout to match.
+        if eigen_ref_count > 0:
+            check_statement += ' && nargout == {n}'.format(
+                n=eigen_ref_count + 1)
 
         check_statement = check_statement \
             if check_statement == '' \
@@ -452,16 +479,69 @@ class MatlabWrapper(CheckMixin, FormatMixin):
 
         return check_statement
 
+    def _unwrap_value_expression(self,
+                                 ctype,
+                                 value,
+                                 instantiated_class=None):
+        """Return a C++ expression that unwraps one MATLAB value."""
+        if self.is_optional(ctype):
+            value_type = self.optional_value_type(ctype)
+            cpp_type = value_type.to_cpp()
+            inner = self._unwrap_value_expression(value_type, 'value',
+                                                  instantiated_class)
+            return ('unwrap_optional<{cpp_type}>({value}, '
+                    '[{capture}]({input_type} value) {{ return {inner}; }})').format(
+                        cpp_type=cpp_type, value=value, inner=inner,
+                        capture=self._lambda_capture,
+                        input_type=self._input_type)
+
+        ctype_camel = self._format_type_name(ctype.typename, separator='')
+        ctype_sep = self._format_type_name(ctype.typename)
+
+        enum = self.resolve_enum(ctype, instantiated_class)
+        if enum:
+            return f'unwrap_enum<{enum[0]}>({self._ctx_arg()}{value})'
+
+        if self.is_matrix_view(ctype):
+            return f'unwrapMatrixView< {ctype_sep} >({value})'
+
+        self.validate_eigen_matrix(ctype)
+        if self.is_typed_eigen_matrix(ctype):
+            return f'unwrap_eigen< {ctype_sep} >({value})'
+
+        if self.is_fixed_size_eigen_value(ctype):
+            return f'unwrapFixedSizeEigen< {ctype_sep} >({value})'
+
+        if self.is_ptr(ctype) and ctype.typename.name not in self.ignore_namespace:
+            return ('unwrap_ptr< {ctype} >({ctx}{value}, "ptr_{camel}")'.format(
+                ctx=self._ctx_arg(), ctype=ctype_sep, value=value,
+                camel=ctype_camel))
+
+        if ((self.is_shared_ptr(ctype) or self.can_be_pointer(ctype))
+                and ctype.typename.name not in self.ignore_namespace):
+            unwrapped = ('unwrap_shared_ptr< {ctype} >({ctx}{value}, '
+                         '"ptr_{camel}")').format(ctx=self._ctx_arg(),
+                                                   ctype=ctype_sep,
+                                                   value=value,
+                                                   camel=ctype_camel)
+            return unwrapped if self.is_shared_ptr(ctype) else f'*{unwrapped}'
+
+        return f'unwrap< {ctype_sep} >({value})'
+
     def _unwrap_argument(self, arg, arg_id=0, instantiated_class=None):
         self.validate_eigen_matrix(arg.ctype)
         ctype_camel = self._format_type_name(arg.ctype.typename, separator='')
         ctype_sep = self._format_type_name(arg.ctype.typename)
+        enum = self.resolve_enum(arg.ctype, instantiated_class)
 
-        if instantiated_class and \
-                self.is_enum(arg.ctype, instantiated_class):
-            enum_type = f"{arg.ctype.typename}"
-            arg_type = f"{enum_type}"
-            unwrap = f'unwrap_enum<{enum_type}>({self._ctx_arg()}in[{arg_id}]);'
+        if self.is_optional(arg.ctype):
+            arg_type = arg.ctype.get_typename()
+            unwrap = self._unwrap_value_expression(
+                arg.ctype, f'in[{arg_id}]', instantiated_class) + ';'
+
+        elif enum:
+            arg_type = enum[0]
+            unwrap = f'unwrap_enum<{arg_type}>({self._ctx_arg()}in[{arg_id}]);'
 
         elif self.is_matrix_view(arg.ctype):
             arg_type = self._format_type_name(arg.ctype.typename)
@@ -472,6 +552,17 @@ class MatlabWrapper(CheckMixin, FormatMixin):
             arg_type = self._format_type_name(arg.ctype.typename)
             unwrap = 'unwrap_eigen< {ctype} >(in[{id}]);'.format(
                 ctype=arg_type, id=arg_id)
+
+        elif self.is_eigen_ref(arg.ctype):
+            # Ref<MatrixXd> is a Jacobian output arg — allocate locally,
+            # do not consume from in[]. Returned via out[] after the call.
+            arg_type = "Eigen::MatrixXd"
+            unwrap = 'Eigen::MatrixXd();'
+
+        elif self.is_fixed_size_eigen_value(arg.ctype):
+            arg_type = ctype_sep
+            unwrap = 'unwrapFixedSizeEigen< {ctype} >(in[{id}]);'.format(
+                ctype=ctype_sep, id=arg_id)
 
         elif arg.ctype.typename.name == 'string' and arg.ctype.is_ref:
             if not arg.ctype.is_const:
@@ -534,7 +625,9 @@ class MatlabWrapper(CheckMixin, FormatMixin):
                     '''.format(arg_type=arg_type, name=arg.name,
                                unwrap=unwrap)),
                 prefix='  ')
-            arg_id += 1
+            # Eigen Ref args don't consume an in[] slot — don't advance arg_id.
+            if not self.is_eigen_ref(arg.ctype):
+                arg_id += 1
 
         params = ''
         explicit_arg_names = [arg.name for arg in args.list()]
@@ -548,8 +641,10 @@ class MatlabWrapper(CheckMixin, FormatMixin):
                 params += arg.default
                 continue
 
-            if not self.is_ref(arg.ctype) and (self.is_shared_ptr(arg.ctype) or
-                                               self.is_ptr(arg.ctype) or self.can_be_pointer(arg.ctype)) and \
+            if not self.is_eigen_ref(arg.ctype) and \
+                    not self.is_optional(arg.ctype) and \
+                    not self.is_ref(arg.ctype) and (self.is_shared_ptr(arg.ctype) or
+                                                    self.is_ptr(arg.ctype) or self.can_be_pointer(arg.ctype)) and \
                     not self.is_enum(arg.ctype, instantiated_class) and \
                     arg.ctype.typename.name not in self.ignore_namespace:
                 if arg.ctype.is_shared_ptr:
@@ -562,12 +657,22 @@ class MatlabWrapper(CheckMixin, FormatMixin):
 
         return params, body_args
 
-    @staticmethod
-    def _return_count(return_type):
+    def _optional_pair_types(self, ctype):
+        """Return the pair members from ``optional<pair<T, U>>``."""
+        if not self.is_optional(ctype):
+            return None
+        value_type = self.optional_value_type(ctype)
+        if not self.is_pair(value_type):
+            return None
+        return tuple(value_type.template_params)
+
+    def _return_count(self, return_type):
         """The amount of objects returned by the given
         interface_parser.ReturnType.
         """
-        return 1 if return_type.type2 == '' else 2
+        if return_type.type2 != '':
+            return 2
+        return 2 if self._optional_pair_types(return_type.type1) else 1
 
     def _wrapper_name(self):
         """Determine the name of wrapper function."""
@@ -822,7 +927,7 @@ class MatlabWrapper(CheckMixin, FormatMixin):
                   {ptr}{wrapper}({num}{comma}{var_arg});
             ''').format(len=len(ctor.args.list()),
                         varargin=self._wrap_variable_arguments(
-                            ctor.args, False),
+                            ctor.args, False, inst_class),
                         ptr=wrapper_return,
                         wrapper=self._wrapper_name(),
                         num=self._update_wrapper_id(
@@ -963,10 +1068,9 @@ class MatlabWrapper(CheckMixin, FormatMixin):
         """Group overloaded methods together"""
         return self._group_methods(methods)
 
-    @classmethod
-    def _format_varargout(cls, return_type, return_type_formatted):
+    def _format_varargout(self, return_type, return_type_formatted):
         """Determine format of return and varargout statements"""
-        if cls._return_count(return_type) == 1:
+        if self._return_count(return_type) == 1:
             varargout = '' \
                 if return_type_formatted == 'void' \
                 else 'varargout{1} = '
@@ -1033,7 +1137,7 @@ class MatlabWrapper(CheckMixin, FormatMixin):
                                                        return_type_formatted)
 
                     check_statement = self._wrap_method_check_statement(
-                        overload.args)
+                        overload.args, inst_class)
                     class_name = namespace_name + ('' if namespace_name == ''
                                                    else '.') + inst_class.name
 
@@ -1097,7 +1201,13 @@ class MatlabWrapper(CheckMixin, FormatMixin):
 
             for static_overload in static_method:
                 check_statement = self._wrap_method_check_statement(
-                    static_overload.args)
+                    static_overload.args, instantiated_class)
+                return_type_formatted = self._format_return_type(
+                    static_overload.return_type,
+                    include_namespace=True,
+                    separator='.')
+                varargout = self._format_varargout(
+                    static_overload.return_type, return_type_formatted)
 
                 end_statement = '' \
                     if check_statement == '' \
@@ -1108,21 +1218,20 @@ class MatlabWrapper(CheckMixin, FormatMixin):
                 method_text += textwrap.indent(textwrap.dedent('''\
                       % {name_caps} usage: {name_upper_case}({args}) : returns {return_type}
                       % Documentation can be found in the wrapped project.
-                      {check_statement}{spacing}varargout{{1}} = {wrapper}({id}, varargin{{:}});{end_statement}
+                      {check_statement}{spacing}{varargout}{wrapper}({id}, varargin{{:}});{end_statement}
                       ''').format(
                     name=''.join(format_name),
                     name_caps=static_overload.name.upper(),
                     name_upper_case=static_overload.name,
                     args=self._wrap_args(static_overload.args),
-                    return_type=self._format_return_type(
-                        static_overload.return_type,
-                        include_namespace=True,
-                        separator="."),
+                    return_type=return_type_formatted,
                     length=len(static_overload.args.list()),
                     var_args_list=self._wrap_variable_arguments(
-                        static_overload.args),
+                        static_overload.args,
+                        instantiated_class=instantiated_class),
                     check_statement=check_statement,
                     spacing='' if check_statement == '' else '  ',
+                    varargout=varargout,
                     wrapper=self._wrapper_name(),
                     id=self._update_wrapper_id(
                         (namespace_name, instantiated_class,
@@ -1258,11 +1367,9 @@ class MatlabWrapper(CheckMixin, FormatMixin):
         # e.g. gtsam.Class.Enum.A
         for enum in instantiated_class.enums:
             enum_text = self.wrap_enum(enum)
-            if namespace_name != '':
-                submodule = f"+{namespace_name}/"
-            else:
-                submodule = ""
-            submodule += f"+{instantiated_class.name}"
+            submodule = '/'.join(
+                f'+{name}' for name in instantiated_class.namespaces()[1:]
+                + [instantiated_class.name])
             self.content.append((submodule, [enum_text]))
 
         return file_name + '.m', content_text
@@ -1297,6 +1404,9 @@ class MatlabWrapper(CheckMixin, FormatMixin):
             namespace: the interface_parser.namespace instance of the namespace
             add_cpp_file: Flag indicating whether the mex file should be added
         """
+        if add_mex_file:
+            self._register_enums(namespace)
+
         namespaces = namespace.full_namespaces()
         inner_namespace = namespace.name != ''
         wrapped = []
@@ -1372,7 +1482,63 @@ class MatlabWrapper(CheckMixin, FormatMixin):
             ctx=self._ctx_arg(),
             new_line=new_line)
 
-    def wrap_collector_function_return_types(self, return_type, func_id):
+    def _collector_wrap_expression(self,
+                                   obj,
+                                   ctype,
+                                   instantiated_class=None):
+        """Return the expression that converts one C++ value to mxArray*."""
+        if self.is_optional(ctype):
+            value_type = self.optional_value_type(ctype)
+            cpp_type = value_type.to_cpp()
+            wrapped = self._collector_wrap_expression('value', value_type,
+                                                      instantiated_class)
+            return ('wrap_optional({obj}, [{capture}](const {cpp_type}& value) {{ '
+                    'return {wrapped}; }})').format(obj=obj,
+                                                    capture=self._lambda_capture,
+                                                    cpp_type=cpp_type,
+                                                    wrapped=wrapped)
+
+        enum = self.resolve_enum(ctype, instantiated_class)
+        if enum:
+            return f'wrap_enum({self._ctx_arg()}{obj},"{enum[1]}")'
+
+        ctype_cpp = self._format_type_name(ctype.typename)
+        self.validate_eigen_matrix(ctype)
+        if self.is_typed_eigen_matrix(ctype):
+            return f'wrap_eigen({obj})'
+
+        if self.is_fixed_size_eigen_value(ctype):
+            return f'wrapFixedSizeEigen({obj})'
+
+        if ((self.is_shared_ptr(ctype) or self.is_ptr(ctype))
+                and ctype.typename.name in self.ignore_namespace):
+            return f'wrap< {ctype_cpp} >(*{obj})'
+
+        if (self.is_shared_ptr(ctype) or self.is_ptr(ctype)
+                or self.can_be_pointer(ctype)):
+            if self.is_shared_ptr(ctype):
+                shared_obj = obj
+            elif self.is_ptr(ctype):
+                shared_obj = f'std::make_shared<{ctype_cpp}>(*{obj})'
+            else:
+                shared_obj = f'std::make_shared<{ctype_cpp}>({obj})'
+
+            matlab_name = self._format_type_name(ctype.typename,
+                                                 separator='.')
+            is_virtual = any(
+                cls.name == ctype.typename.name and cls.is_virtual
+                for cls in self.classes)
+            return ('wrap_shared_ptr({ctx}{shared_obj}, "{matlab_name}", '
+                    '{is_virtual})').format(
+                        ctx=self._ctx_arg(),
+                        shared_obj=shared_obj,
+                        matlab_name=matlab_name,
+                        is_virtual='true' if is_virtual else 'false')
+
+        return f'wrap< {ctype_cpp} >({obj})'
+
+    def wrap_collector_function_return_types(self, return_type, func_id,
+                                            instantiated_class=None):
         """
         Wrap the return type of the collector function when a std::pair is returned.
         """
@@ -1380,9 +1546,16 @@ class MatlabWrapper(CheckMixin, FormatMixin):
         return_type_text = '  out[' + str(func_id) + '] = '
         pair_value = 'first' if func_id == 0 else 'second'
         new_line = '\n' if func_id == 0 else ''
+        enum = self.resolve_enum(return_type, instantiated_class)
 
-        if self.is_typed_eigen_matrix(return_type):
+        if enum:
+            return_type_text += (
+                f'wrap_enum({self._ctx_arg()}pairResult.{pair_value},"{enum[1]}");{new_line}')
+        elif self.is_typed_eigen_matrix(return_type):
             return_type_text += 'wrap_eigen(pairResult.{0});{1}'.format(
+                pair_value, new_line)
+        elif self.is_fixed_size_eigen_value(return_type):
+            return_type_text += 'wrapFixedSizeEigen(pairResult.{0});{1}'.format(
                 pair_value, new_line)
         elif self.is_shared_ptr(return_type) or self.is_ptr(return_type) or \
                 self.can_be_pointer(return_type):
@@ -1422,24 +1595,20 @@ class MatlabWrapper(CheckMixin, FormatMixin):
         """Helper method to get the final statement before the return in the collector function."""
         self.validate_eigen_matrix(ctype)
         expanded = ''
+        enum = self.resolve_enum(ctype, instantiated_class)
 
-        if instantiated_class and \
-                self.is_enum(ctype, instantiated_class):
-            if self.is_class_enum(ctype, instantiated_class):
-                class_name = ".".join(instantiated_class.namespaces()[1:] +
-                                      [instantiated_class.name])
-            else:
-                # Get the full namespace
-                class_name = ".".join(
-                    instantiated_class.parent.full_namespaces()[1:])
+        if self.is_optional(ctype):
+            expanded = '  out[0] = {wrapped};'.format(
+                wrapped=self._collector_wrap_expression(
+                    obj, ctype, instantiated_class))
 
-            if class_name != "":
-                class_name += '.'
-
-            enum_type = f"{class_name}{ctype.typename.name}"
+        elif enum:
             expanded = textwrap.indent(
-                f'out[0] = wrap_enum({self._ctx_arg()}{obj},\"{enum_type}\");',
+                f'out[0] = wrap_enum({self._ctx_arg()}{obj},"{enum[1]}");',
                 prefix='  ')
+
+        elif self.is_fixed_size_eigen_value(ctype):
+            expanded += '  out[0] = wrapFixedSizeEigen({0});'.format(obj)
 
         elif self.is_typed_eigen_matrix(ctype):
             expanded = '  out[0] = wrap_eigen({0});'.format(obj)
@@ -1458,16 +1627,6 @@ class MatlabWrapper(CheckMixin, FormatMixin):
                     obj=obj, method_name_sep=sep_method_name('.'))
             else:
                 method_name_sep_dot = sep_method_name('.')
-
-                # Specialize for std::optional so we access the underlying member
-                # TODO(Varun) How do we handle std::optional as a Mex type?
-                if isinstance(ctype, parser.TemplatedType) and \
-                        "std::optional" == str(ctype.typename)[:13]:
-                    obj = f"*{obj}"
-                    type_name = ctype.template_params[0].typename
-                    method_name_sep_dot = ".".join(
-                        type_name.namespaces) + f".{type_name.name}"
-
                 shared_obj_template = 'std::make_shared<{method_name_sep_col}>({obj}),' \
                     '"{method_name_sep_dot}"'
                 shared_obj = shared_obj_template \
@@ -1499,6 +1658,8 @@ class MatlabWrapper(CheckMixin, FormatMixin):
 
         params = self._wrapper_unwrap_arguments(
             method.args, arg_id=1, instantiated_class=instantiated_class)[0]
+        eigen_ref_args = [arg for arg in method.args.backup.list()
+                          if self.is_eigen_ref(arg.ctype)]
 
         return_1 = method.return_type.type1
         return_count = self._return_count(method.return_type)
@@ -1508,11 +1669,6 @@ class MatlabWrapper(CheckMixin, FormatMixin):
         if isinstance(method, instantiator.InstantiatedMethod):
             method_name = method.to_cpp()
             obj_start = 'obj->'
-
-            if method.instantiations:
-                # method_name += '<{}>'.format(
-                #     self._format_type_name(method.instantiations))
-                method = method.to_cpp()
 
         elif isinstance(method, instantiator.InstantiatedStaticMethod):
             method_name = self._format_static_method(method, '::')
@@ -1533,18 +1689,40 @@ class MatlabWrapper(CheckMixin, FormatMixin):
         obj += '{}{}({})'.format(obj_start, method_name, params)
 
         if return_1_name != 'void':
-            if return_count == 1:
+            optional_pair_types = self._optional_pair_types(return_1)
+            if optional_pair_types:
+                expanded += '  auto optionalPairResult = {};\n'.format(obj)
+                expanded += '  if (optionalPairResult) {\n'
+                expanded += '    const auto& pairResult = *optionalPairResult;\n'
+                expanded += textwrap.indent(
+                    self.wrap_collector_function_return_types(
+                        optional_pair_types[0], 0, instantiated_class),
+                    prefix='  ')
+                expanded += textwrap.indent(
+                    self.wrap_collector_function_return_types(
+                        optional_pair_types[1], 1, instantiated_class),
+                    prefix='  ')
+                expanded += '\n  } else {\n'
+                expanded += f'    out[0] = {self._empty_array};\n'
+                expanded += f'    out[1] = {self._empty_array};\n'
+                expanded += '  }'
+            elif return_count == 1:
                 expanded += self._collector_return(
                     obj, return_1, instantiated_class=instantiated_class)
+                
+                # Write any Eigen Ref (Jacobian) output args to out[1], out[2], ...
+                for i, ref_arg in enumerate(eigen_ref_args):
+                    expanded += '\n  out[{i}] = wrap< Eigen::MatrixXd >({name});'.format(
+                        i=i + 1, name=ref_arg.name)
 
             elif return_count == 2:
                 return_2 = method.return_type.type2
 
                 expanded += '  auto pairResult = {};\n'.format(obj)
                 expanded += self.wrap_collector_function_return_types(
-                    return_1, 0)
+                    return_1, 0, instantiated_class)
                 expanded += self.wrap_collector_function_return_types(
-                    return_2, 1)
+                    return_2, 1, instantiated_class)
         else:
             expanded += obj + ';'
 
@@ -1734,7 +1912,8 @@ class MatlabWrapper(CheckMixin, FormatMixin):
                             min1='-1' if is_method else '',
                             shared_obj=shared_obj,
                             method_name=method_name,
-                            num_args=len(extra.args.list()),
+                            num_args=len([a for a in extra.args.list()
+                                          if not self.is_eigen_ref(a.ctype)]),
                             body_args=body_args,
                             return_body=return_body)
 
@@ -1774,7 +1953,9 @@ class MatlabWrapper(CheckMixin, FormatMixin):
 
                 # Setter
                 if "_set_" in method_name:
-                    is_ptr_type = self.can_be_pointer(extra.ctype) and \
+                    is_ptr_type = not self.is_optional(extra.ctype) and \
+                        not self.is_shared_ptr(extra.ctype) and \
+                        self.can_be_pointer(extra.ctype) and \
                         not self.is_enum(extra.ctype, collector_func[1])
                     return_body = '  obj->{0} = {1}{0};'.format(
                         extra.name, '*' if is_ptr_type else '')
@@ -2104,21 +2285,62 @@ class MatlabWrapper(CheckMixin, FormatMixin):
                 with open(path_to_file, 'w') as f:
                     f.write(c[1])
 
+    def convert_shared_ptr_types(self, namespace):
+        """Use ``T*`` for every ``std::shared_ptr<T>`` argument, return and property."""
+        functions = []
+
+        # Loop through all elements in the namespace and convert shared_ptr types
+        for element in namespace.content:
+
+            if isinstance(element, parser.Namespace):
+                self.convert_shared_ptr_types(element)
+
+            elif isinstance(element, parser.Class):
+                functions += (element.ctors + element.methods +
+                              element.static_methods)
+                for prop in element.properties:
+                    prop.ctype = self.shared_ptr_type(prop.ctype)
+
+            elif isinstance(element, parser.GlobalFunction):
+                functions.append(element)
+
+        # Loop through all functions and convert shared_ptr types in arguments and return types
+        for function in functions:
+
+            for arg in function.args.list():
+                arg.ctype = self.shared_ptr_type(arg.ctype)
+                
+            if not isinstance(function, parser.Constructor):
+                return_type = function.return_type
+                return_type.type1 = self.shared_ptr_type(return_type.type1)
+                # The parser splits pair<T*, U*> into two types, but keeps a
+                # pair of templated types as one.
+                if self.is_pair(return_type.type1):
+                    params = list(return_type.type1.template_params)
+                    types = [self.shared_ptr_type(param) for param in params]
+                    if types != params and not any(
+                            isinstance(t, parser.TemplatedType)
+                            for t in types):
+                        return_type.type1, return_type.type2 = types
+
     def wrap(self, files, path):
         """High level function to wrap the project."""
-        content = ""
+        contents = []
         modules = {}
-        source_names = []
         for file in files:
-            source_names.append(file)
             with open(file, 'r') as f:
-                content += f.read()
+                contents.append(f.read())
+
+        # End trailing line comments before the next interface file begins.
+        content = '\n'.join(contents)
 
         # Parse the contents of the interface file
-        source_name = source_names[0] if len(source_names) == 1 \
-            else ";".join(source_names)
-        parsed_result = parser.Module.parseString(content,
-                                                  source_name=source_name)
+        source_name = files[0] if len(files) == 1 else ";".join(files)
+        parsed_result = parser.Module.parse_string(
+            content, source_name=source_name)
+
+        # Convert all std::shared_ptr<T> types to T* for Matlab compatibility
+        self.convert_shared_ptr_types(parsed_result)
 
         # Instantiate the module
         module = instantiator.instantiate_namespace(parsed_result)

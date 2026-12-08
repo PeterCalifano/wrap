@@ -13,7 +13,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from gtwrap.interface_parser.module import InterfaceParseError
+from gtwrap.interface_parser import InterfaceParseError
 from gtwrap.pybind_wrapper import PybindWrapper
 
 
@@ -89,6 +89,7 @@ def main(argv=None):
         ignore_classes=args.ignore,
         module_template=template_content,
         xml_source=args.xml_source,
+        use_lambdas=True,
     )
 
     try:

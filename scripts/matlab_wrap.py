@@ -11,7 +11,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from gtwrap.interface_parser.module import InterfaceParseError
+from gtwrap.interface_parser import InterfaceParseError
 from gtwrap.matlab_wrapper import MatlabWrapper, MatlabWrapperCpp
 
 

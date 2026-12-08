@@ -39,6 +39,11 @@ namespace demo
             const Eigen::Matrix<uint64_t, Eigen::Dynamic, 1>& values) const;
         Eigen::Matrix<std::int16_t, 2, 3> echoFixed(
             const Eigen::Matrix<std::int16_t, 2, 3>& values) const;
+        gtsam::Matrix23 echoMatrix23(const gtsam::Matrix23& values) const;
+        gtsam::Vector3 echoVector3(const gtsam::Vector3& values) const;
+        std::optional<double> echoOptional(const std::optional<double>& value) const;
+        std::optional<demo::Counter> echoOptionalCounter(
+            const std::optional<demo::Counter>& value) const;
         void noop() const;
         int echoInt(int x) const;
         bool echoBool(bool b) const;
@@ -65,5 +70,7 @@ namespace demo
     };
 
     demo::Shape *makeCircle(double r);
+    demo::Shape *makeSquare(double side);
+    std::shared_ptr<demo::Shape> echoShape(const std::shared_ptr<demo::Shape>& shape);
 
 } // namespace demo

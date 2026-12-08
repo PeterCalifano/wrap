@@ -23,6 +23,9 @@ class MatlabWrapperCpp(MatlabWrapper):
     _rtti_register_template = WrapperTemplateCpp.rtti_register
     _upcast_from_void_template = \
         WrapperTemplateCpp.collector_function_upcast_from_void
+    _input_type = 'const matlab::data::Array&'
+    _lambda_capture = '&ctx'
+    _empty_array = 'ctx.factory.createArray<double>({0, 0})'
 
     def _runtime_include(self):
         return "#include <{}/matlab_cpp.h>\n#include <map>".format(

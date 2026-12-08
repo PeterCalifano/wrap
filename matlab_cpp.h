@@ -47,12 +47,14 @@ using gtsam::Vector;
 #include <limits>
 #include <map>
 #include <memory>
+#include <optional>
 #include <set>
 #include <sstream>
 #include <streambuf>
 #include <string>
 #include <type_traits>
 #include <typeinfo>
+#include <utility>
 #include <vector>
 
 using namespace std;
@@ -444,6 +446,18 @@ matlab::data::Array wrap(const Class &value)
     }
 }
 
+/// Wrap a C++ optional as either MATLAB [] or the normally wrapped value.
+template <typename Class, typename Wrapper>
+matlab::data::Array wrap_optional(const std::optional<Class> &value, Wrapper &&wrapper)
+{
+    if (!value)
+    {
+        matlab::data::ArrayFactory f;
+        return f.createArray<double>({0, 0});
+    }
+    return std::forward<Wrapper>(wrapper)(*value);
+}
+
 template <>
 inline matlab::data::Array wrap<string>(const string &value)
 {
@@ -537,6 +551,15 @@ inline matlab::data::Array wrap<gtsam::Matrix>(const gtsam::Matrix &A)
     return wrap_Matrix(A);
 }
 
+/// Wrap a fixed-size Eigen matrix or vector as a MATLAB double array.
+template <typename Derived>
+matlab::data::Array wrapFixedSizeEigen(const Eigen::MatrixBase<Derived> &value)
+{
+    static_assert(std::is_same_v<typename Derived::Scalar, double>,
+                  "MATLAB wrappers only support double-valued Eigen aliases");
+    return wrap_Matrix(value);
+}
+
 /**
  * @brief Copy a typed Eigen matrix into an exact-class MATLAB array.
  * @tparam Derived Concrete column-major Eigen matrix type.
@@ -586,6 +609,15 @@ T unwrap(const matlab::data::Array &array)
         error("wrap internal error: attempted unwrap of invalid type");
         return T();
     }
+}
+
+/// Unwrap MATLAB [] as nullopt, or unwrap an engaged optional's value.
+template <typename Class, typename Unwrapper>
+std::optional<Class> unwrap_optional(const matlab::data::Array &array, Unwrapper &&unwrapper)
+{
+    if (array.isEmpty())
+        return std::nullopt;
+    return std::optional<Class>{std::forward<Unwrapper>(unwrapper)(array)};
 }
 
 /// Unwrap a MATLAB enumeration into a C++ enum (via its int32 value).
@@ -698,6 +730,25 @@ inline gtsam::Matrix unwrap<gtsam::Matrix>(const matlab::data::Array &array)
     return A;
 }
 
+/// Unwrap a MATLAB double array into a fixed-size Eigen matrix or vector.
+template <typename EigenType>
+EigenType unwrapFixedSizeEigen(const matlab::data::Array &array)
+{
+    static_assert(std::is_same_v<typename EigenType::Scalar, double>,
+                  "MATLAB wrappers only support double-valued Eigen aliases");
+    static_assert(EigenType::RowsAtCompileTime != Eigen::Dynamic &&
+                      EigenType::ColsAtCompileTime != Eigen::Dynamic,
+                  "unwrapFixedSizeEigen requires a fixed-size Eigen type");
+    const matlab::data::ArrayDimensions expected = {
+        static_cast<size_t>(EigenType::RowsAtCompileTime),
+        static_cast<size_t>(EigenType::ColsAtCompileTime)};
+    if (array.getDimensions() != expected)
+        error((std::string("unwrapFixedSizeEigen: matrix dimensions do not match C++ type, got a ") +
+               describe(array))
+                  .c_str());
+    return unwrap<gtsam::Matrix>(array);
+}
+
 /**
  * @brief Copy an exact-class MATLAB numeric matrix into a typed Eigen matrix.
  * @tparam EigenT Concrete ``Eigen::Matrix<Scalar, Rows, Cols>`` type.
@@ -791,26 +842,25 @@ inline matlab::data::Array create_object(Context &ctx,
     std::string derivedClassName = classname;
     if (isVirtual)
     {
-        std::string derived;
         try
         {
-            matlab::data::Array registry = ctx.engine->getVariable(
+            matlab::data::StructArray registry = ctx.engine->getVariable(
                 u"gtsamwrap_rttiRegistry", matlab::engine::WorkspaceType::GLOBAL);
-            matlab::data::StructArray reg(registry);
-            matlab::data::Array nameArr = reg[0][std::string(rttiName)];
-            derived = matlab::data::CharArray(nameArr).toAscii();
+            matlab::data::Array name = registry[0][std::string(rttiName)];
+            derivedClassName = matlab::data::CharArray(name).toAscii();
+        }
+        catch (const matlab::data::InvalidFieldNameException &)
+        {
+            // A derived type that is missing from the interface files gets the declared class, as in
+            // pybind11. This is not an error, but the methods of the derived type are not available.
         }
         catch (const std::exception &)
         {
             gtwrap::MexErrMsgTxt(
-                ("wrap:  The derived class type " + string(rttiName) +
-                 " was not found in the RTTI registry, or the registry is missing.  "
-                 "Try calling 'clear all' twice consecutively. If this does not "
-                 "work, this may indicate that a base class was marked virtual in "
-                 "the wrap interface file but a returned derived type was not.")
-                    .c_str());
+                "wrap:  RTTI registry is missing - it could have been cleared from the workspace."
+                "  You can issue 'clear all' to completely clear the workspace, and next time a wrapped object is"
+                " created the RTTI registry will be recreated.");
         }
-        derivedClassName = derived;
         in.push_back(ctx.factory.createCharArray("void"));
     }
 
