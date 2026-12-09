@@ -1,11 +1,16 @@
 name: Wrap CI for Linux
 
-on: [pull_request]
+on:
+  pull_request:
+  push:
+    branches:
+      - develop-space-nav
+  workflow_dispatch:
 
 jobs:
   build:
     name: Tests for 🐍 ${{ matrix.python-version }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
 
     strategy:
       fail-fast: false

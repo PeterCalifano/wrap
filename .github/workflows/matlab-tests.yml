@@ -4,13 +4,13 @@ on:
   pull_request:
   push:
     branches:
-      - main
-      - develop
+      - develop-space-nav
+  workflow_dispatch:
 
 jobs:
   tests:
     name: Python 3.12 wrapper tests
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
 
     steps:
       - name: Checkout
