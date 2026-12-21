@@ -689,7 +689,8 @@ template <>
 inline gtsam::Vector unwrap<gtsam::Vector>(const matlab::data::Array &array)
 {
     const auto dims = array.getDimensions();
-    if (array.getType() != matlab::data::ArrayType::DOUBLE || dims[1] != 1)
+    // An m x 1 x k array also has dims[1] == 1 but holds m*k values.
+    if (array.getType() != matlab::data::ArrayType::DOUBLE || dims.size() != 2 || dims[1] != 1)
         error((std::string("unwrap<vector>: expected an Nx1 double column vector, "
                            "got a ") +
                describe(array))
@@ -717,11 +718,12 @@ inline gtsam::Point3 unwrap<gtsam::Point3>(const matlab::data::Array &array)
 template <>
 inline gtsam::Matrix unwrap<gtsam::Matrix>(const matlab::data::Array &array)
 {
-    if (array.getType() != matlab::data::ArrayType::DOUBLE)
-        error((std::string("unwrap<matrix>: expected a double matrix, got a ") +
+    const auto dims = array.getDimensions();
+    // The copy below fills dims[0] x dims[1] values; more dimensions would overrun A.
+    if (array.getType() != matlab::data::ArrayType::DOUBLE || dims.size() != 2)
+        error((std::string("unwrap<matrix>: expected a two-dimensional double matrix, got a ") +
                describe(array))
                   .c_str());
-    const auto dims = array.getDimensions();
     // MATLAB storage and gtsam::Matrix (Eigen) are both column-major, so the
     // read-only linear iteration maps directly onto the Eigen buffer.
     const matlab::data::TypedArray<double> data(array);

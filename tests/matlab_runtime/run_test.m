@@ -60,6 +60,30 @@ function run_test(toolboxDir, api)
   failures = failures + ~check(c.elem([1 2; 3 4], 0, 1) == 2, ...
                                'matrix (0,1) maps to MATLAB (1,2)');
 
+  % --- dynamic Eigen arguments accept only full real two-dimensional doubles.
+  %     Sparse input once copied past its value buffer, complex input lost or
+  %     interleaved its imaginary part, and 3-D input was reshaped or overran. ---
+  matrixRejected = 0;
+  for badMatrix = {sparse([1 0; 0 5]), complex([1 0; 0 5], 1), ones(2, 2, 2)}
+    try
+      c.traceMatrix(badMatrix{1});
+    catch
+      matrixRejected = matrixRejected + 1;
+    end
+  end
+  failures = failures + ~check(matrixRejected == 3, ...
+                               'matrix arg rejects sparse, complex and 3-D input');
+  vectorRejected = 0;
+  for badVector = {sparse([1; 2; 3]), complex([1; 2; 3], 1), ones(3, 1, 2)}
+    try
+      c.sumVector(badVector{1});
+    catch
+      vectorRejected = vectorRejected + 1;
+    end
+  end
+  failures = failures + ~check(vectorRejected == 3, ...
+                               'vector arg rejects sparse, complex and 3-D input');
+
   % --- typed Eigen matrices preserve exact MATLAB classes and ordering ---
   bytes = uint8([1 2 3; 4 5 6]);
   bytesOut = c.echoBytes(bytes);

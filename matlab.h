@@ -694,8 +694,11 @@ template <>
 gtsam::Vector unwrap<gtsam::Vector>(const mxArray *array)
 {
     int m = mxGetM(array), n = mxGetN(array);
-    if (mxIsDouble(array) == false || n != 1)
-        error("unwrap<vector>: not a vector");
+    // Sparse data holds only its nonzeros and complex data its imaginary part beside the real
+    // one; neither is a dense real column that can be read as m doubles.
+    if (!mxIsDouble(array) || mxIsComplex(array) || mxIsSparse(array) ||
+        mxGetNumberOfDimensions(array) != 2 || n != 1)
+        error("unwrap<vector>: expected an Nx1 full real double column vector");
 #ifdef DEBUG_WRAP
     mexPrintf("unwrap< gtsam::Vector > called with %dx%d argument\n", m, n);
 #endif
@@ -714,8 +717,11 @@ template <>
 gtsam::Point2 unwrap<gtsam::Point2>(const mxArray *array)
 {
     int m = mxGetM(array), n = mxGetN(array);
-    if (mxIsDouble(array) == false || n != 1)
-        error("unwrap<vector>: not a vector");
+    // Sparse data holds only its nonzeros and complex data its imaginary part beside the real
+    // one; neither is a dense real column that can be read as m doubles.
+    if (!mxIsDouble(array) || mxIsComplex(array) || mxIsSparse(array) ||
+        mxGetNumberOfDimensions(array) != 2 || n != 1)
+        error("unwrap<vector>: expected an Nx1 full real double column vector");
 #ifdef DEBUG_WRAP
     mexPrintf("unwrap< gtsam::Vector > called with %dx%d argument\n", m, n);
 #endif
@@ -734,8 +740,11 @@ template <>
 gtsam::Point3 unwrap<gtsam::Point3>(const mxArray *array)
 {
     int m = mxGetM(array), n = mxGetN(array);
-    if (mxIsDouble(array) == false || n != 1)
-        error("unwrap<vector>: not a vector");
+    // Sparse data holds only its nonzeros and complex data its imaginary part beside the real
+    // one; neither is a dense real column that can be read as m doubles.
+    if (!mxIsDouble(array) || mxIsComplex(array) || mxIsSparse(array) ||
+        mxGetNumberOfDimensions(array) != 2 || n != 1)
+        error("unwrap<vector>: expected an Nx1 full real double column vector");
 #ifdef DEBUG_WRAP
     mexPrintf("unwrap< gtsam::Vector > called with %dx%d argument\n", m, n);
 #endif
@@ -753,8 +762,10 @@ gtsam::Point3 unwrap<gtsam::Point3>(const mxArray *array)
 template <>
 gtsam::Matrix unwrap<gtsam::Matrix>(const mxArray *array)
 {
-    if (mxIsDouble(array) == false)
-        error("unwrap<matrix>: not a matrix");
+    // Same storage rule as the vector unwrap; mxGetN folds trailing dimensions into the columns.
+    if (!mxIsDouble(array) || mxIsComplex(array) || mxIsSparse(array) ||
+        mxGetNumberOfDimensions(array) != 2)
+        error("unwrap<matrix>: expected a two-dimensional full real double matrix");
     int m = mxGetM(array), n = mxGetN(array);
 #ifdef DEBUG_WRAP
     mexPrintf("unwrap< gtsam::Matrix > called with %dx%d argument\n", m, n);
