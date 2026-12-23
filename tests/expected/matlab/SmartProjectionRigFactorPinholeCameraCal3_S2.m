@@ -23,10 +23,6 @@ classdef SmartProjectionRigFactorPinholeCameraCal3_S2 < gtsam.SmartProjectionFac
       class_wrapper(84, obj.ptr_SmartProjectionRigFactorPinholeCameraCal3_S2);
     end
 
-    function display(obj), obj.print(''); end
-    %DISPLAY Calls print on the object
-    function disp(obj), obj.display; end
-    %DISP Calls print on the object
     function varargout = add(this, varargin)
       % ADD usage: add(PinholeCamera<gtsam::Cal3_S2>::Measurement measured, Key poseKey, size_t cameraId) : returns void
       % Documentation can be found in the wrapped project.

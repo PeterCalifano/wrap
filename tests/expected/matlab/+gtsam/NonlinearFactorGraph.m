@@ -22,10 +22,6 @@ classdef NonlinearFactorGraph < handle
       special_cases_wrapper(1, obj.ptr_gtsamNonlinearFactorGraph);
     end
 
-    function display(obj), obj.print(''); end
-    %DISPLAY Calls print on the object
-    function disp(obj), obj.display; end
-    %DISP Calls print on the object
     function varargout = addPriorPinholeCameraCal3Bundler(this, varargin)
       % ADDPRIORPINHOLECAMERACAL3BUNDLER usage: addPriorPinholeCameraCal3Bundler(size_t key, PinholeCamera<Cal3Bundler> prior, Base noiseModel) : returns void
       % Documentation can be found in the wrapped project.

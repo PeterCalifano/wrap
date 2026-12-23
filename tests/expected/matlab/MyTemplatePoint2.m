@@ -49,10 +49,6 @@ classdef MyTemplatePoint2 < MyBase
       inheritance_wrapper(6, obj.ptr_MyTemplatePoint2);
     end
 
-    function display(obj), obj.print(''); end
-    %DISPLAY Calls print on the object
-    function disp(obj), obj.display; end
-    %DISP Calls print on the object
     function varargout = accept_T(this, varargin)
       % ACCEPT_T usage: accept_T(Point2 value) : returns void
       % Documentation can be found in the wrapped project.

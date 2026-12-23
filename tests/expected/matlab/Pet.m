@@ -34,10 +34,6 @@ classdef Pet < handle
       enum_wrapper(2, obj.ptr_Pet);
     end
 
-    function display(obj), obj.print(''); end
-    %DISPLAY Calls print on the object
-    function disp(obj), obj.display; end
-    %DISP Calls print on the object
     function varargout = getColor(this, varargin)
       % GETCOLOR usage: getColor() : returns Color
       % Documentation can be found in the wrapped project.

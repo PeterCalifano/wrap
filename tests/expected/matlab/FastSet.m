@@ -24,10 +24,6 @@ classdef FastSet < handle
       class_wrapper(78, obj.ptr_FastSet);
     end
 
-    function display(obj), obj.print(''); end
-    %DISPLAY Calls print on the object
-    function disp(obj), obj.display; end
-    %DISP Calls print on the object
   end
 
   methods(Static = true)

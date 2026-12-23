@@ -29,10 +29,6 @@ classdef HessianFactor < gtsam.GaussianFactor
       class_wrapper(82, obj.ptr_HessianFactor);
     end
 
-    function display(obj), obj.print(''); end
-    %DISPLAY Calls print on the object
-    function disp(obj), obj.display; end
-    %DISP Calls print on the object
   end
 
   methods(Static = true)

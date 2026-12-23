@@ -23,10 +23,6 @@ classdef SfmTrack < handle
       special_cases_wrapper(4, obj.ptr_gtsamSfmTrack);
     end
 
-    function display(obj), obj.print(''); end
-    %DISPLAY Calls print on the object
-    function disp(obj), obj.display; end
-    %DISP Calls print on the object
 
     function varargout = get.measurements(this)
         varargout{1} = special_cases_wrapper(5, this);

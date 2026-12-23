@@ -1319,10 +1319,12 @@ class MatlabWrapper(CheckMixin, FormatMixin):
             self.wrap_class_deconstructor(
                 namespace_name, instantiated_class).splitlines()) + '\n'
 
-        # Display function
-        content_text += '  ' + reduce(
-            self._insert_spaces,
-            self.wrap_class_display().splitlines()) + '\n'
+        # Display function: other classes inherit it from a parent with print(), or use the one of
+        # MATLAB, which shows the properties.
+        if any(method.name == 'print' for method in instantiated_class.methods):
+            content_text += '  ' + reduce(
+                self._insert_spaces,
+                self.wrap_class_display().splitlines()) + '\n'
 
         # Class methods
         serialize = [False]

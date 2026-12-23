@@ -23,10 +23,6 @@ classdef GeneralSFMFactorCal3Bundler < handle
       special_cases_wrapper(10, obj.ptr_gtsamGeneralSFMFactorCal3Bundler);
     end
 
-    function display(obj), obj.print(''); end
-    %DISPLAY Calls print on the object
-    function disp(obj), obj.display; end
-    %DISP Calls print on the object
 
     function varargout = get.verbosity(this)
         varargout{1} = special_cases_wrapper(11, this);

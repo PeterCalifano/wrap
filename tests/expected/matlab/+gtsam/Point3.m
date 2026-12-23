@@ -35,10 +35,6 @@ classdef Point3 < handle
       geometry_wrapper(20, obj.ptr_gtsamPoint3);
     end
 
-    function display(obj), obj.print(''); end
-    %DISPLAY Calls print on the object
-    function disp(obj), obj.display; end
-    %DISP Calls print on the object
     function varargout = norm(this, varargin)
       % NORM usage: norm() : returns double
       % Documentation can be found in the wrapped project.

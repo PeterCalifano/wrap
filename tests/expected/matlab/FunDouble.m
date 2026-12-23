@@ -32,10 +32,6 @@ classdef FunDouble < handle
       class_wrapper(6, obj.ptr_FunDouble);
     end
 
-    function display(obj), obj.print(''); end
-    %DISPLAY Calls print on the object
-    function disp(obj), obj.display; end
-    %DISP Calls print on the object
     function varargout = multiTemplatedMethodStringSize_t(this, varargin)
       % MULTITEMPLATEDMETHODSTRINGSIZE_T usage: multiTemplatedMethodStringSize_t(double d, string t, size_t u) : returns Fun<double>
       % Documentation can be found in the wrapped project.

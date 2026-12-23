@@ -37,6 +37,12 @@ function run_test(toolboxDir, api)
   d = demo.Counter();
   failures = failures + ~check(d.count() == 0, 'default ctor');
 
+  % --- a class without a print method can be shown ---
+  failures = failures + ~check(contains(evalc('d'), 'Counter'), ...
+                               'display without print');
+  failures = failures + ~check(contains(evalc('disp(d)'), 'Counter'), ...
+                               'disp without print');
+
   % --- string round trip ---
   failures = failures + ~check(strcmp(c.name(), 'counter'), 'string return');
   c.setName('hello');

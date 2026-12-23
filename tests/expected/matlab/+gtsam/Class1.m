@@ -24,10 +24,6 @@ classdef Class1 < handle
       multiple_files_wrapper(2, obj.ptr_gtsamClass1);
     end
 
-    function display(obj), obj.print(''); end
-    %DISPLAY Calls print on the object
-    function disp(obj), obj.display; end
-    %DISP Calls print on the object
   end
 
   methods(Static = true)

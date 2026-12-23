@@ -34,10 +34,6 @@ classdef FunRange < handle
       class_wrapper(2, obj.ptr_FunRange);
     end
 
-    function display(obj), obj.print(''); end
-    %DISPLAY Calls print on the object
-    function disp(obj), obj.display; end
-    %DISP Calls print on the object
     function varargout = range(this, varargin)
       % RANGE usage: range(double d) : returns FunRange
       % Documentation can be found in the wrapped project.

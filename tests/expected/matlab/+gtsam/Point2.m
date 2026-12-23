@@ -43,10 +43,6 @@ classdef Point2 < handle
       geometry_wrapper(3, obj.ptr_gtsamPoint2);
     end
 
-    function display(obj), obj.print(''); end
-    %DISPLAY Calls print on the object
-    function disp(obj), obj.display; end
-    %DISP Calls print on the object
     function varargout = argChar(this, varargin)
       % ARGCHAR usage: argChar(char a) : returns void
       % Documentation can be found in the wrapped project.

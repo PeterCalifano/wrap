@@ -33,10 +33,6 @@ classdef TemplatedConstructor < handle
       template_wrapper(5, obj.ptr_TemplatedConstructor);
     end
 
-    function display(obj), obj.print(''); end
-    %DISPLAY Calls print on the object
-    function disp(obj), obj.display; end
-    %DISP Calls print on the object
   end
 
   methods(Static = true)

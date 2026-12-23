@@ -24,10 +24,6 @@ classdef ClassD < handle
       namespaces_wrapper(25, obj.ptr_ClassD);
     end
 
-    function display(obj), obj.print(''); end
-    %DISPLAY Calls print on the object
-    function disp(obj), obj.display; end
-    %DISP Calls print on the object
   end
 
   methods(Static = true)

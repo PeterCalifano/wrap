@@ -49,10 +49,6 @@ classdef MyTemplateA < MyBase
       inheritance_wrapper(38, obj.ptr_MyTemplateA);
     end
 
-    function display(obj), obj.print(''); end
-    %DISPLAY Calls print on the object
-    function disp(obj), obj.display; end
-    %DISP Calls print on the object
     function varargout = accept_T(this, varargin)
       % ACCEPT_T usage: accept_T(A value) : returns void
       % Documentation can be found in the wrapped project.

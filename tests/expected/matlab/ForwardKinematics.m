@@ -26,10 +26,6 @@ classdef ForwardKinematics < handle
       class_wrapper(69, obj.ptr_ForwardKinematics);
     end
 
-    function display(obj), obj.print(''); end
-    %DISPLAY Calls print on the object
-    function disp(obj), obj.display; end
-    %DISP Calls print on the object
   end
 
   methods(Static = true)

@@ -31,10 +31,6 @@ classdef Values < handle
       namespaces_wrapper(29, obj.ptr_gtsamValues);
     end
 
-    function display(obj), obj.print(''); end
-    %DISPLAY Calls print on the object
-    function disp(obj), obj.display; end
-    %DISP Calls print on the object
     function varargout = insert(this, varargin)
       % INSERT usage: insert(size_t j, Vector vector) : returns void
       % Documentation can be found in the wrapped project.

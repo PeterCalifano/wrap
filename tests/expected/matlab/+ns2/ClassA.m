@@ -36,10 +36,6 @@ classdef ClassA < handle
       namespaces_wrapper(9, obj.ptr_ns2ClassA);
     end
 
-    function display(obj), obj.print(''); end
-    %DISPLAY Calls print on the object
-    function disp(obj), obj.display; end
-    %DISP Calls print on the object
     function varargout = memberFunction(this, varargin)
       % MEMBERFUNCTION usage: memberFunction() : returns double
       % Documentation can be found in the wrapped project.
