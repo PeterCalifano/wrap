@@ -4,7 +4,7 @@ These helpers were originally private methods on the runtime build test. They ar
 factored out here as free functions so both ``test_matlab_runtime_build.py`` (the
 correctness gate) and the C-vs-C++ benchmark (``run_benchmark.py`` /
 ``test_matlab_runtime_benchmark.py``) drive MATLAB through one code path: generate
-the wrapper, compile it with ``mex`` against real libgtsam, and invoke a MATLAB
+the wrapper, compile it with ``mex``, and invoke a MATLAB
 ``-batch`` driver. Keeping a single source of truth means the benchmark measures
 the very artifact the gate compiles.
 
@@ -33,9 +33,7 @@ WRAP_SCRIPT = osp.join(REPO_ROOT, "scripts", "matlab_wrap.py")
 # Source-tree locations for local wrapper headers and demos.
 GTWRAP_ROOT_INCLUDE = REPO_ROOT
 
-# Locations of the C++ dependencies the demo links against (overridable).
-GTSAM_INCLUDE = os.environ.get("GTSAM_INCLUDE_DIR", "/usr/local/include")
-GTSAM_LIB = os.environ.get("GTSAM_LIB_DIR", "/usr/local/lib")
+# Location of the only C++ dependency of the demo (overridable).
 EIGEN_INCLUDE = os.environ.get("EIGEN_INCLUDE_DIR", "/usr/include/eigen3")
 
 GNU_TIME = "/usr/bin/time"  # GNU time, for whole-process peak-RSS cross-check
@@ -54,8 +52,6 @@ def find_matlab_bindir():
 
 
 MATLAB_BINDIR = find_matlab_bindir()
-HAVE_GTSAM = osp.exists(osp.join(GTSAM_INCLUDE, "gtsam", "base", "Vector.h")) and \
-    bool(glob.glob(osp.join(GTSAM_LIB, "libgtsam.so*")))
 HAVE_MEX = MATLAB_BINDIR is not None and osp.exists(
     osp.join(MATLAB_BINDIR, "mex"))
 
@@ -111,9 +107,7 @@ def compile_wrapper(out_dir, api, module_name="runtime_demo"):
          "-I" + GTWRAP_ROOT_INCLUDE,
          "-I" + WRAP_INCLUDE_PARENT,
          "-I" + RUNTIME_DIR,
-         "-I" + GTSAM_INCLUDE,
          "-I" + EIGEN_INCLUDE,
-         "-L" + GTSAM_LIB, "-lgtsam",
          "-outdir", out_dir,
          osp.join(out_dir, module_name + "_wrapper.cpp")],
         capture_output=True, text=True, check=False)

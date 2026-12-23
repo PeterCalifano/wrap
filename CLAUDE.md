@@ -48,9 +48,8 @@ pytest tests/test_matlab_wrapper.py::TestWrapCpp::test_cpp_modules_match_expecte
 ```
 
 `tests/test_matlab_runtime_build.py` is a **MATLAB-gated** end-to-end test: it
-generates a wrapper, compiles it with the MATLAB `mex` compiler against real
-`libgtsam`, and runs `.m` drivers. It auto-skips when `matlab`/`mex`/gtsam are
-not present, so it is a no-op in CI and most dev machines.
+generates a wrapper, compiles it with the MATLAB `mex` compiler, and runs
+`.m` drivers. It auto-skips when `matlab`/`mex` are not present, so it is a no-op in CI and most dev machines.
 
 CI (`.github/workflows/`): `matlab-tests.yml` runs the pytest suite;
 `linux-ci.yml` / `macos-ci.yml` are the upstream build matrices.

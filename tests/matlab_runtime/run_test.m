@@ -1,5 +1,5 @@
 function run_test(toolboxDir, api)
-% RUN_TEST  Exercise a generated MEX wrapper against real libgtsam.
+% RUN_TEST  Exercise a generated MEX wrapper in MATLAB.
 %   run_test(toolboxDir) or run_test(toolboxDir, api) adds the generated
 %   toolbox to the path and runs a battery of checks covering scalars,
 %   strings, Eigen vectors/matrices (incl. column-major ordering), enums,

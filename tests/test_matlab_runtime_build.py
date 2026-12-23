@@ -1,7 +1,7 @@
 """End-to-end build+run tests for the generated MATLAB wrappers.
 
 For each MEX API target ('c' and 'cpp') this generates the runtime_demo
-wrapper, compiles it with the MATLAB `mex` compiler against real libgtsam, and
+wrapper, compiles it with the MATLAB `mex` compiler, and
 runs three MATLAB drivers:
 
   run_test     - functional conformance (scalars, strings, Eigen, enums,
@@ -10,8 +10,8 @@ runs three MATLAB drivers:
   run_cleanup exit   - leave live objects and let MATLAB unload on exit.
 
 The cleanup drivers guard against the clear/reload/exit segfaults the C MEX
-path has historically suffered. The whole module is skipped when MATLAB, the
-mex compiler, or gtsam headers/libs are not available.
+path has historically suffered. The whole module is skipped when MATLAB or
+the mex compiler is not available.
 
 The generate/compile/invoke primitives live in matlab_runtime/_harness.py and
 are shared with the C-vs-C++ benchmark (test_matlab_runtime_benchmark.py).
@@ -37,16 +37,12 @@ REPO_ROOT = _harness.REPO_ROOT
 WRAP_INCLUDE_PARENT = _harness.WRAP_INCLUDE_PARENT
 RUNTIME_DIR = _harness.RUNTIME_DIR
 WRAP_SCRIPT = _harness.WRAP_SCRIPT
-GTSAM_INCLUDE = _harness.GTSAM_INCLUDE
-GTSAM_LIB = _harness.GTSAM_LIB
 EIGEN_INCLUDE = _harness.EIGEN_INCLUDE
 
 HAVE_CMAKE = shutil.which("cmake") is not None
 
 
-@unittest.skipUnless(
-    _harness.HAVE_MEX and _harness.HAVE_GTSAM,
-    "requires MATLAB (mex) and gtsam headers/libs")
+@unittest.skipUnless(_harness.HAVE_MEX, "requires MATLAB (mex)")
 class TestMatlabRuntimeBuild(unittest.TestCase):
     """Compile and run the generated wrappers in MATLAB, for both MEX APIs."""
 
@@ -61,7 +57,7 @@ class TestMatlabRuntimeBuild(unittest.TestCase):
             osp.dirname(_harness.MATLAB_BINDIR), "extern", "include")
         include_flags = [
             "-I" + include_dir for include_dir in (
-                matlab_include, REPO_ROOT, GTSAM_INCLUDE, EIGEN_INCLUDE)
+                matlab_include, REPO_ROOT, EIGEN_INCLUDE)
         ]
 
         for api, header, class_function in (
@@ -158,17 +154,14 @@ class TestMatlabRuntimeBuild(unittest.TestCase):
               "{RUNTIME_DIR}"
               "{WRAP_INCLUDE_PARENT}"
               "{REPO_ROOT}"
-              "{GTSAM_INCLUDE}"
               "{EIGEN_INCLUDE}")
-            target_link_directories(runtime_demo INTERFACE "{GTSAM_LIB}")
-            target_link_libraries(runtime_demo INTERFACE gtsam)
 
             find_and_configure_matlab()
             wrap_library_internal(
               "{osp.join(RUNTIME_DIR, 'runtime_demo.i')}"
               runtime_demo
               ""
-              "{RUNTIME_DIR};{REPO_ROOT};{WRAP_INCLUDE_PARENT};{GTSAM_INCLUDE};{EIGEN_INCLUDE}"
+              "{RUNTIME_DIR};{REPO_ROOT};{WRAP_INCLUDE_PARENT};{EIGEN_INCLUDE}"
               ""
               ""
               OFF)

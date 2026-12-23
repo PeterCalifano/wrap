@@ -22,11 +22,17 @@
  * http://www.cplusplus.com/doc/tutorial/templates.html
  */
 
-#include <gtsam/base/Matrix.h>
-#include <gtsam/base/Vector.h>
-#include <gtsam/base/utilities.h>
-#include <gtsam/geometry/Point2.h>
-#include <gtsam/geometry/Point3.h>
+#include <Eigen/Core>
+
+// Declare the types of GTSAM here, because most projects with a wrapper do not use GTSAM. Its own
+// headers declare the same Eigen types, so a project can also include them.
+namespace gtsam
+{
+    using Matrix = Eigen::MatrixXd;
+    using Vector = Eigen::VectorXd;
+    using Point2 = Eigen::Vector2d;
+    using Point3 = Eigen::Vector3d;
+} // namespace gtsam
 
 using gtsam::Matrix;
 using gtsam::Point2;
@@ -40,6 +46,8 @@ using gtsam::Vector;
 #include <iostream>
 #include <limits>
 #include <list>
+#include <map>
+#include <memory>
 #include <optional>
 #include <set>
 #include <sstream>
@@ -448,7 +456,7 @@ mxArray *wrap_Matrix(const gtsam::Matrix &A)
     int m = A.rows(), n = A.cols();
 #ifdef DEBUG_WRAP
     mexPrintf("wrap_Matrix called with A = \n", m, n);
-    gtsam::print(A);
+    cout << A << endl;
 #endif
     mxArray *result = mxCreateDoubleMatrix(m, n, mxREAL);
     double *data = mxGetPr(result);
@@ -707,7 +715,7 @@ gtsam::Vector unwrap<gtsam::Vector>(const mxArray *array)
     for (int i = 0; i < m; i++, data++)
         v(i) = *data;
 #ifdef DEBUG_WRAP
-    gtsam::print(v);
+    cout << v << endl;
 #endif
     return v;
 }
@@ -730,7 +738,7 @@ gtsam::Point2 unwrap<gtsam::Point2>(const mxArray *array)
     for (int i = 0; i < m; i++, data++)
         v(i) = *data;
 #ifdef DEBUG_WRAP
-    gtsam::print(v);
+    cout << v << endl;
 #endif
     return v;
 }
@@ -753,7 +761,7 @@ gtsam::Point3 unwrap<gtsam::Point3>(const mxArray *array)
     for (int i = 0; i < m; i++, data++)
         v(i) = *data;
 #ifdef DEBUG_WRAP
-    gtsam::print(v);
+    cout << v << endl;
 #endif
     return v;
 }
@@ -777,7 +785,7 @@ gtsam::Matrix unwrap<gtsam::Matrix>(const mxArray *array)
         for (int i = 0; i < m; i++, data++)
             A(i, j) = *data;
 #ifdef DEBUG_WRAP
-    gtsam::print(A);
+    cout << A << endl;
 #endif
     return A;
 }

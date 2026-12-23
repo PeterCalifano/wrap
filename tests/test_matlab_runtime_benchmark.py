@@ -8,7 +8,7 @@ assert relative speed or absolute memory - those are environment-dependent and
 are reported empirically by tests/matlab_runtime/run_benchmark.py, not gated
 here.
 
-Skipped unless MATLAB (mex) and gtsam headers/libs are available.
+Skipped unless MATLAB (mex) is available.
 """
 # pylint: disable=import-error, wrong-import-position
 
@@ -26,9 +26,7 @@ import _harness  # noqa: E402
 BENCH_RE = re.compile(r"^BENCH,([^,]+),([^,]+),([^,]+),([^,]+),(.+)$", re.M)
 
 
-@unittest.skipUnless(
-    _harness.HAVE_MEX and _harness.HAVE_GTSAM,
-    "requires MATLAB (mex) and gtsam headers/libs")
+@unittest.skipUnless(_harness.HAVE_MEX, "requires MATLAB (mex)")
 class TestMatlabRuntimeBenchmark(unittest.TestCase):
     """Build and run the benchmark driver for both MEX APIs (smoke only)."""
 

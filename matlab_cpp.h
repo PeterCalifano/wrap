@@ -18,11 +18,17 @@
 
 #pragma once
 
-#include <gtsam/base/Matrix.h>
-#include <gtsam/base/Vector.h>
-#include <gtsam/base/utilities.h>
-#include <gtsam/geometry/Point2.h>
-#include <gtsam/geometry/Point3.h>
+#include <Eigen/Core>
+
+// Declare the types of GTSAM here, because most projects with a wrapper do not use GTSAM. Its own
+// headers declare the same Eigen types, so a project can also include them.
+namespace gtsam
+{
+    using Matrix = Eigen::MatrixXd;
+    using Vector = Eigen::VectorXd;
+    using Point2 = Eigen::Vector2d;
+    using Point3 = Eigen::Vector3d;
+} // namespace gtsam
 
 using gtsam::Matrix;
 using gtsam::Point2;

@@ -1,18 +1,26 @@
 /* Self-contained C++ classes used to compile-and-run the generated C++ MEX
- * wrapper against a real MATLAB + libgtsam. Header-only so the runtime test
- * needs nothing but libgtsam to link. Exercises the full wrap/unwrap surface
+ * wrapper against a real MATLAB. Header-only, and without GTSAM, so the
+ * runtime test also proves that a wrapper needs only Eigen. Exercises the full wrap/unwrap surface
  * plus edge cases (Eigen column/row-major, virtual RTTI upcast, enum, errors).
  */
 #pragma once
 
-#include <gtsam/base/Matrix.h>
-#include <gtsam/base/Vector.h>
+#include <Eigen/Core>
 
 #include <cstdint>
 #include <memory>
 #include <optional>
 #include <stdexcept>
 #include <string>
+
+// Name the fixed-size types as GTSAM does.
+namespace gtsam
+{
+    using Matrix = Eigen::MatrixXd;
+    using Vector = Eigen::VectorXd;
+    using Matrix23 = Eigen::Matrix<double, 2, 3>;
+    using Vector3 = Eigen::Vector3d;
+} // namespace gtsam
 
 namespace demo
 {

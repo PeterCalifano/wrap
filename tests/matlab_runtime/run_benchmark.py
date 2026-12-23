@@ -10,7 +10,7 @@ Usage:
     python tests/matlab_runtime/run_benchmark.py \
         --iters 2000 --sizes 8,64,256,1024 --time-v --out-dir /tmp/bench
 
-Requires MATLAB (mex), gtsam headers/libs. See
+Requires MATLAB (mex). See
 docs/development/c-vs-cpp-mex-benchmark.md.
 """
 # pylint: disable=import-error, wrong-import-position
@@ -190,8 +190,8 @@ def main(argv=None):
                         help="cross-check whole-process peak RSS via /usr/bin/time -v")
     args = parser.parse_args(argv)
 
-    if not (_harness.HAVE_MEX and _harness.HAVE_GTSAM):
-        parser.error("requires MATLAB (mex) and gtsam headers/libs")
+    if not _harness.HAVE_MEX:
+        parser.error("requires MATLAB (mex)")
 
     sizes = [int(s) for s in args.sizes.split(",") if s.strip()]
     results = {}

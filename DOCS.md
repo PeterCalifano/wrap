@@ -12,7 +12,8 @@ The python wrapper supports keyword arguments for functions/methods. Hence, the 
 - Only one Method/Constructor per line, though methods/constructors can extend across multiple lines.
 
 - Methods can return
-    - Eigen types: `gtsam::Matrix`, `gtsam::Vector`.
+    - Eigen types: `gtsam::Matrix`, `gtsam::Vector`. These are aliases of `Eigen::MatrixXd` and
+      `Eigen::VectorXd`: a project with a wrapper does not need GTSAM.
     - Typed matrices `Eigen::Matrix<T, Rows, Cols>` for real numeric `T` values
       (`double`, `float`, `int`, `size_t`, and fixed-width signed/unsigned integers).
       Use Eigen's default column-major storage; row-major matrices are not supported.
