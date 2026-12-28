@@ -866,6 +866,33 @@ typedef {template}<double> AnotherLossDouble;
                 self.assertIn('new first::First()', cpp)
                 self.assertIn('new second::Second()', cpp)
 
+    def test_files_of_deleted_classes_are_removed(self):
+        """A second run removes the files that call functions of the old MEX file."""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            interface = root / 'demo.i'
+            output = root / 'output'
+            handwritten = output / '+demo' / 'Handwritten.m'
+
+            # Wrap two classes and a function, and add a file by hand.
+            interface.write_text(
+                'class Deleted { Deleted(); }; namespace demo { '
+                'class Deleted { Deleted(); }; class Kept { Kept(); }; '
+                'void deletedFunction(); }',
+                encoding='UTF-8')
+            MatlabWrapper(module_name='demo').wrap([str(interface)], path=str(output))
+            self.assertTrue((output / 'Deleted.m').is_file())
+            self.assertTrue((output / '+demo' / 'Deleted.m').is_file())
+            self.assertTrue((output / '+demo' / 'deletedFunction.m').is_file())
+            handwritten.write_text('function Handwritten()\nend\n', encoding='UTF-8')
+
+            # Wrap the remaining class into the same folder.
+            interface.write_text('namespace demo { class Kept { Kept(); }; }',
+                                 encoding='UTF-8')
+            MatlabWrapper(module_name='demo').wrap([str(interface)], path=str(output))
+            remaining = {path.relative_to(output).as_posix() for path in output.rglob('*.m')}
+            self.assertEqual(remaining, {'+demo/Handwritten.m', '+demo/Kept.m'})
+
     def test_enum_arguments_from_other_classes(self):
         """Qualified enums use value conversions regardless of their owner."""
         source = Path(self.INTERFACE_DIR) / 'matlab_enum_arguments.i'

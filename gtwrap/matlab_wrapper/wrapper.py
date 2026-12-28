@@ -10,6 +10,7 @@ import os
 import os.path as osp
 import textwrap
 from functools import partial, reduce
+from pathlib import Path
 from typing import Dict, Iterable, List, Union
 
 import gtwrap.interface_parser as parser
@@ -2352,6 +2353,13 @@ class MatlabWrapper(CheckMixin, FormatMixin):
                 module.name].content[0].content += module.content[0].content
         else:
             modules[module.name] = module
+
+        # Remove the MATLAB files of an earlier run that call the MEX file. Their
+        # function numbers are valid only for the MEX file of that run.
+        for matlab_file in Path(path).rglob('*.m'):
+            if f'{self._wrapper_name()}(' in matlab_file.read_text(
+                    encoding='UTF-8', errors='replace'):
+                matlab_file.unlink()
 
         for module in modules.values():
             # Wrap the full namespace
